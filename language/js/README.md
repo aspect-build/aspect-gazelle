@@ -64,7 +64,7 @@ Finally, the `import` statements in the source files are parsed, and dependencie
 | `# gazelle:js_proto_naming_convention _name_`           | `{proto_library}_ts`        |
 | The format used to generate the name of the `ts_proto_library` rule. |
 | `# gazelle:js_files [custom_target_name] _glob_`        | `**/*.{ts,tsx,mts,cts}`     |
-| A glob pattern for files to be included in the main `ts_project` target, or a custom target.<br />Multiple patterns can be specified by using the `js_files` directive multiple times.<br />When specified the inherited configuration is replaced, not extended. |
+| A glob pattern for files to be included in the main `ts_project` target, or a custom target.<br />Files of any extension can match. Files that are not JavaScript, TypeScript or JSON are added to the target's `assets`, or to its `srcs` when the target has no transpiled sources and is generated as `js_library`.<br />Multiple patterns can be specified by using the `js_files` directive multiple times.<br />When specified the inherited configuration is replaced, not extended. |
 | `# gazelle:js_test_files [custom_target_name] _glob_`   | `**/*.{spec,test}.{ts,tsx,mts,cts}` |
 | Equivalent to `js_files` but for the test `ts_project` target, or a custom test target. |
 | `# gazelle:js_asset_files [custom_target_name] _glob_`  |                             |
