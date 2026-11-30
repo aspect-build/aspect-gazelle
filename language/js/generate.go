@@ -446,37 +446,20 @@ func (ts *typeScriptLang) addPackageRule(cfg *JsGazelleConfig, args language.Gen
 				continue
 			}
 
-			npmPackageInfo.imports.Add(ImportStatement{
-				ImportSpec: resolve.ImportSpec{
-					Lang: LanguageName,
-					Imp:  path.Join(args.Rel, impt),
-				},
-				ImportPath: impt,
-				SourcePath: packageJsonPath,
-
-				// Set as optional while package.json imports are experimental
-				Optional: true,
-			})
+			npmPackageInfo.addFileImport(args.Rel, impt)
 		}
 	}
 
 	ts.addPackageJsonFiles(cfg, args, packageJsonPath, packageJsonFiles, dataFiles, npmPackageInfo)
 
 	// An npm package is not publishable without its package.json, so the package target must always
-	// carry it. Add it as a source when this rule owns the file, otherwise declare an import so the
-	// resolver depends on whichever rule does own it, such as one declared by a 'js_files' directive.
+	// carry it. Add it as a source when this rule owns the file, otherwise depend on whichever rule
+	// does own it, such as one declared by a 'js_files' directive. A testonly owner (a test group)
+	// fails Bazel analysis, since the package target is not testonly.
 	if slices.Contains(dataFiles, NpmPackageFilename) {
 		npmPackageInfo.sources.Add(NpmPackageFilename)
 	} else {
-		npmPackageInfo.imports.Add(ImportStatement{
-			ImportSpec: resolve.ImportSpec{
-				Lang: LanguageName,
-				Imp:  packageJsonPath,
-			},
-			ImportPath: NpmPackageFilename,
-			SourcePath: packageJsonPath,
-			Optional:   true,
-		})
+		npmPackageInfo.addFileImport(args.Rel, NpmPackageFilename)
 	}
 
 	packageTargetName := cfg.RenderNpmPackageTargetName(packageName)
@@ -499,6 +482,23 @@ func (ts *typeScriptLang) addPackageRule(cfg *JsGazelleConfig, args language.Gen
 	BazelLog.Infof("add rule '%s' '%s:%s'", cfg.packageTargetKind, args.Rel, packageTargetName)
 }
 
+// addFileImport declares an import on file, relative to the package directory rel, for a file the
+// package target references through its package.json but which is not a local data file: an
+// entry such as 'main' or 'exports', a 'files' entry, or the package.json itself. The import is
+// resolved to whichever rule owns the file. It is optional because package.json references are
+// experimental, and a referenced file may not exist anywhere, in which case npm does not publish it.
+func (p *TsPackageInfo) addFileImport(rel, file string) {
+	p.imports.Add(ImportStatement{
+		ImportSpec: resolve.ImportSpec{
+			Lang: LanguageName,
+			Imp:  path.Join(rel, file),
+		},
+		ImportPath: file,
+		SourcePath: path.Join(rel, NpmPackageFilename),
+		Optional:   true,
+	})
+}
+
 // addPackageJsonFiles ensures files published via the package.json 'files'
 // patterns are included in the package target. Matching data files are added
 // as sources; exact paths that are not local data files (generated files,
@@ -507,20 +507,6 @@ func (ts *typeScriptLang) addPackageRule(cfg *JsGazelleConfig, args language.Gen
 func (ts *typeScriptLang) addPackageJsonFiles(cfg *JsGazelleConfig, args language.GenerateArgs, packageJsonPath string, patterns, dataFiles []string, npmPackageInfo *TsPackageInfo) {
 	if len(patterns) == 0 {
 		return
-	}
-
-	addFileImport := func(file string) {
-		npmPackageInfo.imports.Add(ImportStatement{
-			ImportSpec: resolve.ImportSpec{
-				Lang: LanguageName,
-				Imp:  path.Join(args.Rel, file),
-			},
-			ImportPath: file,
-			SourcePath: packageJsonPath,
-
-			// The file may not exist anywhere, npm simply does not publish it.
-			Optional: true,
-		})
 	}
 
 	// Patterns are treated as a set (match an include and no exclude), not npm's
@@ -550,7 +536,7 @@ func (ts *typeScriptLang) addPackageJsonFiles(cfg *JsGazelleConfig, args languag
 		// An exact path that is not a local data file may still exist elsewhere
 		// such as a generated file or a file owned by a subdirectory target.
 		if !strings.ContainsAny(pattern, "*?[{") && !isDataFile {
-			addFileImport(pattern)
+			npmPackageInfo.addFileImport(args.Rel, pattern)
 		} else {
 			includes = append(includes, pattern)
 		}
@@ -575,7 +561,7 @@ func (ts *typeScriptLang) addPackageJsonFiles(cfg *JsGazelleConfig, args languag
 	// Generated files resolve to the generating target's output.
 	for _, file := range args.GenFiles {
 		if filesMatch(file) && !cfg.IsImportIgnored(file) {
-			addFileImport(file)
+			npmPackageInfo.addFileImport(args.Rel, file)
 		}
 	}
 }
