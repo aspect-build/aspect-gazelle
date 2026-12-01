@@ -242,11 +242,11 @@ func (ts *typeScriptLang) addSourceRules(cfg *JsGazelleConfig, args language.Gen
 	dataFiles := make([]string, 0, 5)
 
 	// Util for adding a file to a source group, an asset group or the data files.
+	// Build files describe the package to Bazel rather than being part of its content,
+	// so no source or asset glob collects them, however broad.
 	processPotentialSourceFile := func(groups map[string]map[string]struct{}, file string) {
-		fileExt := path.Ext(file)
-		if isSourceFileExt(fileExt) || isDataFileExt(fileExt) {
+		if !args.Config.IsValidBuildFileName(file) {
 			if target := classifyFile(file); target != nil {
-				// Source files belonging to a target group.
 				if BazelLog.IsTraceEnabled() {
 					BazelLog.Tracef("add '%s' src '%s/%s'", target.name, args.Rel, file)
 				}
@@ -259,22 +259,22 @@ func (ts *typeScriptLang) addSourceRules(cfg *JsGazelleConfig, args language.Gen
 				g[file] = struct{}{}
 				return
 			}
-		}
 
-		// Files not collected as a source may be collected as an asset
-		// of a target group via custom asset globs.
-		if target := classifyAsset(file); target != nil {
-			if BazelLog.IsTraceEnabled() {
-				BazelLog.Tracef("add '%s' asset '%s/%s'", target.name, args.Rel, file)
-			}
+			// Files not collected as a source may be collected as an asset
+			// of a target group via custom asset globs.
+			if target := classifyAsset(file); target != nil {
+				if BazelLog.IsTraceEnabled() {
+					BazelLog.Tracef("add '%s' asset '%s/%s'", target.name, args.Rel, file)
+				}
 
-			g, hasGroup := assetFileGroups[target.name]
-			if !hasGroup {
-				g = make(map[string]struct{}, 10)
-				assetFileGroups[target.name] = g
+				g, hasGroup := assetFileGroups[target.name]
+				if !hasGroup {
+					g = make(map[string]struct{}, 10)
+					assetFileGroups[target.name] = g
+				}
+				g[file] = struct{}{}
+				return
 			}
-			g[file] = struct{}{}
-			return
 		}
 
 		// Not collected by any target group, but may still be considered "data"
