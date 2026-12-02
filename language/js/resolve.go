@@ -691,10 +691,9 @@ func (ts *typeScriptLang) resolveExplicitImportFromIndex(
 	}
 
 	// Subpath imports may map to multiple targets, such as conditional
-	// 'imports' mapping different conditions to different files, and a declared
-	// 'multiple' import opts into every provider. All mapped targets are deps.
-	allowsMultiple := impStm.Multiple || node.IsSubpathImport(impStm.Imp)
-	if len(matches) > 1 && !allowsMultiple {
+	// 'imports' mapping different conditions to different files. All
+	// mapped targets are dependencies.
+	if len(matches) > 1 && !node.IsSubpathImport(impStm.Imp) {
 		// Too many results, don't know which is correct
 		return Resolution_Error, nil, fmt.Errorf(
 			"Import %q from %q resolved to multiple targets (%s) - this must be fixed using the \"aspect:resolve\" directive",

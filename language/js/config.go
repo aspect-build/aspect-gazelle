@@ -157,13 +157,13 @@ type TargetGroup struct {
 	testonly bool
 }
 
+// The [Directive_Import] mode word resolving to the nearest provider at or above the importing package.
+const importModeAncestor = "ancestor"
+
 // declaredImport represents a [Directive_Import] entry
 type declaredImport struct {
 	// The symbol to resolve.
 	id string
-
-	// Resolve to every provider rather than requiring exactly one.
-	multiple bool
 
 	// Resolve to the nearest provider at or above the importing package.
 	ancestor bool
@@ -706,10 +706,6 @@ func (c *JsGazelleConfig) GetSourceTarget(targetName string) *TargetGroup {
 func (c *JsGazelleConfig) AddTargetImport(targetName string, imp declaredImport) error {
 	if imp.id == "" {
 		return fmt.Errorf("missing symbol to import")
-	}
-
-	if imp.ancestor && imp.multiple {
-		return fmt.Errorf("import %q cannot be both ancestor and multiple", imp.id)
 	}
 
 	target := c.GetSourceTarget(targetName)
