@@ -283,3 +283,30 @@ func TestParseImportDirective(t *testing.T) {
 		})
 	}
 }
+
+func TestAddTargetImportInheritance(t *testing.T) {
+	root := newRootConfig()
+	if err := root.AddTargetImport(DefaultLibraryName, declaredImport{id: "l10n.yml", ancestor: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	child := root.NewChild("foo")
+	if err := child.AddTargetImport(DefaultLibraryName, declaredImport{id: "theme.yml"}); err != nil {
+		t.Fatal(err)
+	}
+	// Declaring an inherited symbol again replaces its entry rather than adding a second one.
+	if err := child.AddTargetImport(DefaultLibraryName, declaredImport{id: "l10n.yml"}); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []declaredImport{{id: "l10n.yml"}, {id: "theme.yml"}}
+	if got := child.GetSourceTarget(DefaultLibraryName).imports; !slices.Equal(got, want) {
+		t.Errorf("child imports = %+v; want %+v", got, want)
+	}
+
+	// The child's declarations do not leak into the parent.
+	wantRoot := []declaredImport{{id: "l10n.yml", ancestor: true}}
+	if got := root.GetSourceTarget(DefaultLibraryName).imports; !slices.Equal(got, wantRoot) {
+		t.Errorf("root imports = %+v; want %+v", got, wantRoot)
+	}
+}

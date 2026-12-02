@@ -1130,8 +1130,11 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 
 	// Imports declared on this target group that no source file imports explicitly
 	// (see [Directive_Import]). Resolved by the same machinery as parsed imports,
-	// so they honour gazelle/js_resolve overrides and @types lookups.
-	for _, declared := range group.declaredImports() {
+	// so they honour js_ignore_imports, gazelle/js_resolve overrides and @types lookups.
+	for _, declared := range group.imports {
+		if cfg.IsImportIgnored(declared.id) {
+			continue
+		}
 		info.AddImport(ImportStatement{
 			ImportSpec: resolve.ImportSpec{
 				Lang: LanguageName,

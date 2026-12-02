@@ -146,12 +146,9 @@ type TargetGroup struct {
 	// The `visibility` of the target
 	visibility []label.Label
 
-	// Imports declared via [Directive_Import], added to the target's `deps` in addition to those parsed out
-	// of its sources. Overrides any inherited declarations.
-	customImports []declaredImport
-
-	// Declared imports inherited from the parent package, shadowed by any locally specified customImports.
-	inheritedImports []declaredImport
+	// Imports declared via [Directive_Import] in this package and its ancestors, added to the target's
+	// `deps` in addition to those parsed out of its sources.
+	imports []declaredImport
 
 	// If the targets are always testonly
 	testonly bool
@@ -316,14 +313,6 @@ func (g *TargetGroup) assetGlobs() []string {
 	return g.inheritedAssets
 }
 
-// The effective declared imports for this group.
-func (g *TargetGroup) declaredImports() []declaredImport {
-	if len(g.customImports) > 0 {
-		return g.customImports
-	}
-	return g.inheritedImports
-}
-
 func (g *TargetGroup) newChild() *TargetGroup {
 	return &TargetGroup{
 		name:             g.name,
@@ -331,8 +320,7 @@ func (g *TargetGroup) newChild() *TargetGroup {
 		inheritedSources: g.sourceGlobs(),
 		customAssets:     []string{},
 		inheritedAssets:  g.assetGlobs(),
-		customImports:    []declaredImport{},
-		inheritedImports: g.declaredImports(),
+		imports:          slices.Clone(g.imports),
 		testonly:         g.testonly,
 		visibility:       g.visibility,
 	}
@@ -702,7 +690,9 @@ func (c *JsGazelleConfig) GetSourceTarget(targetName string) *TargetGroup {
 	return nil
 }
 
-// AddTargetImport declares an import on the targetName group's target. See [declaredImport].
+// AddTargetImport declares an import on the targetName group's target, in addition to those
+// inherited from ancestor packages. Declaring a symbol again replaces its earlier entry, so a
+// sub-package can change its mode. See [declaredImport].
 func (c *JsGazelleConfig) AddTargetImport(targetName string, imp declaredImport) error {
 	if imp.id == "" {
 		return fmt.Errorf("missing symbol to import")
@@ -713,7 +703,11 @@ func (c *JsGazelleConfig) AddTargetImport(targetName string, imp declaredImport)
 		return fmt.Errorf("Target %q not found in %q", targetName, c.rel)
 	}
 
-	target.customImports = append(target.customImports, imp)
+	if i := slices.IndexFunc(target.imports, func(d declaredImport) bool { return d.id == imp.id }); i >= 0 {
+		target.imports[i] = imp
+	} else {
+		target.imports = append(target.imports, imp)
+	}
 
 	return nil
 }
