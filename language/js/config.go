@@ -159,7 +159,11 @@ const importModeNearest = "nearest"
 
 // declaredImport represents a [Directive_Import] entry
 type declaredImport struct {
-	// The symbol to resolve.
+	// The import specifier as written in the directive.
+	spec string
+
+	// The symbol to resolve: a package name, a workspace-relative file path, or for a nearest
+	// import a file path relative to each package tried.
 	id string
 
 	// Resolve to the nearest provider at or above the importing package.

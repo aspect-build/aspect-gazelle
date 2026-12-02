@@ -2,7 +2,7 @@
 # gets its own l10n.yml import here; the main library target also has one,
 # inherited from the root directive.
 # gazelle:js_files e2e *.e2e.ts
-# gazelle:js_import e2e l10n.yml nearest
+# gazelle:js_import e2e ./l10n.yml nearest
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 
 js_library(
