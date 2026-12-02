@@ -519,16 +519,12 @@ func (ts *typeScriptLang) resolveImports(
 	for it.Next() {
 		imp := it.Value()
 
-		// Overrides override all
-		if override, ok := resolve.FindRuleWithOverride(c, imp.ImportSpec, LanguageName); ok {
-			deps.Add(&override)
-			continue
-		}
-
-		// JS Overrides (js_resolve) override all
-		if res := cfg.GetResolution(imp.Imp); res != nil {
-			deps.Add(res)
-			continue
+		// Overrides override all. An ancestor import checks them for each package it tries instead.
+		if !imp.Ancestor {
+			if override := findOverride(c, cfg, imp.ImportSpec); override != nil {
+				deps.Add(override)
+				continue
+			}
 		}
 
 		resolutionType, resolved, err := ts.resolveImport(c, ix, from, imp, groupName)
@@ -641,13 +637,17 @@ func (ts *typeScriptLang) resolveImport(
 
 // resolveAncestorImport resolves a declared ancestor import by trying the import spec prefixed
 // with the importing package and each of its ancestors, ending with the bare spec at the
-// workspace root. The first package that provides it wins.
+// workspace root. The first package with a provider wins: a gazelle:resolve or js_resolve
+// override of that package's spec, an indexed rule, or the raw file. When the nearest provider
+// is the importing target itself the import is satisfied, and further ancestors are not tried.
 func (ts *typeScriptLang) resolveAncestorImport(
 	c *config.Config,
 	ix *resolve.RuleIndex,
 	from label.Label,
 	impStm ImportStatement,
 ) (ResolutionType, []*label.Label, error) {
+	cfg := c.Exts[LanguageName].(*JsGazelleConfig)
+
 	for rel := range ancestorRels(from.Pkg) {
 		candidate := impStm
 		candidate.ImportSpec = resolve.ImportSpec{
@@ -655,21 +655,30 @@ func (ts *typeScriptLang) resolveAncestorImport(
 			Imp:  joinPkg(rel, impStm.Imp),
 		}
 
+		if override := findOverride(c, cfg, candidate.ImportSpec); override != nil {
+			return Resolution_Label, []*label.Label{override}, nil
+		}
+
 		resolution, match, err := ts.resolveExplicitImportFromIndex(c, ix, from, candidate)
-		switch resolution {
-		case Resolution_NotFound:
-			// Nothing indexed, but the package may hold the raw file.
-			if importLabel := ts.getImportLabel(candidate.Imp); importLabel != nil {
-				return Resolution_File, []*label.Label{importLabel}, nil
-			}
-		case Resolution_None:
-			// An ancestor may still provide it
-		default:
+		if resolution != Resolution_NotFound {
 			return resolution, match, err
+		}
+
+		// Nothing indexed, but the package may hold the raw file.
+		if importLabel := ts.getImportLabel(candidate.Imp); importLabel != nil {
+			return Resolution_File, []*label.Label{importLabel}, nil
 		}
 	}
 
 	return Resolution_NotFound, nil, nil
+}
+
+// findOverride returns the label a gazelle:resolve or js_resolve directive maps spec to, or nil.
+func findOverride(c *config.Config, cfg *JsGazelleConfig, spec resolve.ImportSpec) *label.Label {
+	if override, ok := resolve.FindRuleWithOverride(c, spec, LanguageName); ok {
+		return &override
+	}
+	return cfg.GetResolution(spec.Imp)
 }
 
 func (ts *typeScriptLang) resolveExplicitImportFromIndex(
