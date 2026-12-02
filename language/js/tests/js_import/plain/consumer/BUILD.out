@@ -1,6 +1,6 @@
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 
-# Without `ancestor` the symbol is an exact workspace-relative path, so it
+# Without `nearest` the symbol is an exact workspace-relative path, so it
 # resolves regardless of where the importing package sits.
 # gazelle:js_import plain/theme.yml
 

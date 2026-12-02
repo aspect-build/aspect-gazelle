@@ -329,16 +329,16 @@ func (ts *typeScriptLang) readDirectives(c *config.Config, rel string, f *rule.F
 // parseImportDirective parses a [Directive_Import] value into its optional target group and
 // the import it declares:
 //
-//	# gazelle:js_import [target_group] <symbol> [ancestor]
+//	# gazelle:js_import [target_group] <symbol> [nearest]
 //
-// A trailing "ancestor" is always read as the mode word, so a symbol named "ancestor" cannot
+// A trailing "nearest" is always read as the mode word, so a symbol named "nearest" cannot
 // be declared.
 func (c *JsGazelleConfig) parseImportDirective(value string) (string, declaredImport, error) {
 	var imp declaredImport
 
 	fields := strings.Fields(value)
-	if len(fields) > 0 && fields[len(fields)-1] == importModeAncestor {
-		imp.ancestor = true
+	if len(fields) > 0 && fields[len(fields)-1] == importModeNearest {
+		imp.nearest = true
 		fields = fields[:len(fields)-1]
 	}
 
@@ -353,5 +353,5 @@ func (c *JsGazelleConfig) parseImportDirective(value string) (string, declaredIm
 		return c.ReverseMapTargetName(fields[0]), imp, nil
 	}
 
-	return "", imp, fmt.Errorf("expected an optional target name, a symbol, and an optional %q", importModeAncestor)
+	return "", imp, fmt.Errorf("expected an optional target name, a symbol, and an optional %q", importModeNearest)
 }

@@ -33,7 +33,7 @@ type ImportStatement struct {
 
 	// If the import resolves to the nearest provider at or above the importing
 	// package. Declared imports only (see [Directive_Import]).
-	Ancestor bool
+	Nearest bool
 }
 
 type ImportKind string

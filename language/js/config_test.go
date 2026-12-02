@@ -235,34 +235,34 @@ func TestParseImportDirective(t *testing.T) {
 		},
 		{
 			name:       "trailing flag",
-			value:      "l10n.yml ancestor",
+			value:      "l10n.yml nearest",
 			wantGroup:  DefaultLibraryName,
-			wantImport: declaredImport{id: "l10n.yml", ancestor: true},
+			wantImport: declaredImport{id: "l10n.yml", nearest: true},
 		},
 		{
 			name:       "group and trailing flag",
-			value:      "e2e l10n.yml ancestor",
+			value:      "e2e l10n.yml nearest",
 			wantGroup:  "e2e",
-			wantImport: declaredImport{id: "l10n.yml", ancestor: true},
+			wantImport: declaredImport{id: "l10n.yml", nearest: true},
 		},
 		{
 			name:       "mode word before the symbol is positional",
-			value:      "ancestor l10n.yml",
-			wantGroup:  "ancestor",
+			value:      "nearest l10n.yml",
+			wantGroup:  "nearest",
 			wantImport: declaredImport{id: "l10n.yml"},
 		},
 		{
-			// A trailing "ancestor" is always the mode word, so a symbol named "ancestor"
+			// A trailing "nearest" is always the mode word, so a symbol named "nearest"
 			// cannot be declared.
 			name:       "a symbol named like the mode word is unrepresentable",
-			value:      "e2e ancestor",
+			value:      "e2e nearest",
 			wantGroup:  DefaultLibraryName,
-			wantImport: declaredImport{id: "e2e", ancestor: true},
+			wantImport: declaredImport{id: "e2e", nearest: true},
 		},
 		{name: "empty", value: "", wantErr: true},
-		{name: "mode word only", value: "ancestor", wantErr: true},
+		{name: "mode word only", value: "nearest", wantErr: true},
 		{name: "too many positionals", value: "a b c", wantErr: true},
-		{name: "too many positionals with mode word", value: "a b c ancestor", wantErr: true},
+		{name: "too many positionals with mode word", value: "a b c nearest", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			group, imp, err := newRootConfig().parseImportDirective(tc.value)
@@ -286,7 +286,7 @@ func TestParseImportDirective(t *testing.T) {
 
 func TestAddTargetImportInheritance(t *testing.T) {
 	root := newRootConfig()
-	if err := root.AddTargetImport(DefaultLibraryName, declaredImport{id: "l10n.yml", ancestor: true}); err != nil {
+	if err := root.AddTargetImport(DefaultLibraryName, declaredImport{id: "l10n.yml", nearest: true}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -305,7 +305,7 @@ func TestAddTargetImportInheritance(t *testing.T) {
 	}
 
 	// The child's declarations do not leak into the parent.
-	wantRoot := []declaredImport{{id: "l10n.yml", ancestor: true}}
+	wantRoot := []declaredImport{{id: "l10n.yml", nearest: true}}
 	if got := root.GetSourceTarget(DefaultLibraryName).imports; !slices.Equal(got, wantRoot) {
 		t.Errorf("root imports = %+v; want %+v", got, wantRoot)
 	}

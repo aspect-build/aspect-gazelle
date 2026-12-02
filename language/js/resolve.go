@@ -519,8 +519,8 @@ func (ts *typeScriptLang) resolveImports(
 	for it.Next() {
 		imp := it.Value()
 
-		// Overrides override all. An ancestor import checks them for each package it tries instead.
-		if !imp.Ancestor {
+		// Overrides override all. A nearest import checks them for each package it tries instead.
+		if !imp.Nearest {
 			if override := findOverride(c, cfg, imp.ImportSpec); override != nil {
 				deps.Add(override)
 				continue
@@ -592,10 +592,10 @@ func (ts *typeScriptLang) resolveImport(
 ) (ResolutionType, []*label.Label, error) {
 	imp := impStm.ImportSpec
 
-	// A declared ancestor import (js_import ... ancestor) resolves against the importing
+	// A declared nearest import (js_import ... nearest) resolves against the importing
 	// package and each of its ancestors instead of the bare spec.
-	if impStm.Ancestor {
-		return ts.resolveAncestorImport(c, ix, from, impStm)
+	if impStm.Nearest {
+		return ts.resolveNearestImport(c, ix, from, impStm)
 	}
 
 	// Gazelle rule index
@@ -635,12 +635,12 @@ func (ts *typeScriptLang) resolveImport(
 	return Resolution_NotFound, nil, nil
 }
 
-// resolveAncestorImport resolves a declared ancestor import by trying the import spec prefixed
+// resolveNearestImport resolves a declared nearest import by trying the import spec prefixed
 // with the importing package and each of its ancestors, ending with the bare spec at the
 // workspace root. The first package with a provider wins: a gazelle:resolve or js_resolve
 // override of that package's spec, an indexed rule, or the raw file. When the nearest provider
 // is the importing target itself the import is satisfied, and further ancestors are not tried.
-func (ts *typeScriptLang) resolveAncestorImport(
+func (ts *typeScriptLang) resolveNearestImport(
 	c *config.Config,
 	ix *resolve.RuleIndex,
 	from label.Label,

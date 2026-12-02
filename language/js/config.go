@@ -155,7 +155,7 @@ type TargetGroup struct {
 }
 
 // The [Directive_Import] mode word resolving to the nearest provider at or above the importing package.
-const importModeAncestor = "ancestor"
+const importModeNearest = "nearest"
 
 // declaredImport represents a [Directive_Import] entry
 type declaredImport struct {
@@ -163,7 +163,7 @@ type declaredImport struct {
 	id string
 
 	// Resolve to the nearest provider at or above the importing package.
-	ancestor bool
+	nearest bool
 }
 
 func boolPtr(b bool) *bool { return &b }

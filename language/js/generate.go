@@ -1146,7 +1146,7 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 			// Always optional. A directive cascades to every sub-package, so "no provider here"
 			// is the common case rather than an error.
 			Optional: true,
-			Ancestor: declared.ancestor,
+			Nearest:  declared.nearest,
 		})
 	}
 
