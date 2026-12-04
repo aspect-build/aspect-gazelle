@@ -40,7 +40,9 @@ bazel_dep(name = "gazelle_cc", version = "0.6.0")  # must match go.mod
 # The python plugin is patched to parse with github.com/smacker/go-tree-sitter,
 # the binding every other tree-sitter grammar in this binary uses. Its upstream
 # binding, github.com/tree-sitter/go-tree-sitter, compiles a second copy of the
-# tree-sitter C runtime, and the two copies' symbols collide at link time.
+# tree-sitter C runtime, and the two copies' symbols collide at link time. The
+# patched plugin takes its grammar from the go_deps tree-sitter-python module, as
+# @aspect_go_treesitter_grammars//python does, so the binary holds one copy of it.
 # Overrides only apply in the root module: a build that consumes this module must
 # apply the same patch (see e2e/bin/MODULE.bazel).
 single_version_override(
@@ -90,6 +92,15 @@ go_deps2.module_override(
     patch_strip = 1,
     patches = ["@aspect_go_treesitter_grammars//patches:go-tree-sitter-abi15.patch"],
     path = "github.com/smacker/go-tree-sitter",
+)
+go_deps2.gazelle_override(
+    build_file_generation = "off",
+    path = "github.com/tree-sitter/tree-sitter-python",
+)
+go_deps2.module_override(
+    patch_strip = 1,
+    patches = ["@aspect_go_treesitter_grammars//patches:tree-sitter-python-build.patch"],
+    path = "github.com/tree-sitter/tree-sitter-python",
 )
 
 # The repo root module, used only for the shared @aspect_gazelle//tools/nogo.

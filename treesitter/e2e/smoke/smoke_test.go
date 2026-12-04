@@ -1,7 +1,6 @@
 package smoke_test
 
 import (
-	"context"
 	"testing"
 	"unsafe"
 
@@ -16,7 +15,7 @@ import (
 	"github.com/aspect-build/aspect-gazelle/treesitter/starlark"
 	"github.com/aspect-build/aspect-gazelle/treesitter/tsx"
 	"github.com/aspect-build/aspect-gazelle/treesitter/typescript"
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/tree-sitter/go-tree-sitter"
 )
 
 func TestParse(t *testing.T) {
@@ -39,12 +38,16 @@ func TestParse(t *testing.T) {
 	for name, g := range grammars {
 		t.Run(name, func(t *testing.T) {
 			parser := sitter.NewParser()
-			parser.SetLanguage(sitter.NewLanguage(g.lang()))
-			tree, err := parser.ParseCtx(context.Background(), nil, []byte(g.src))
-			if err != nil {
+			defer parser.Close()
+			if err := parser.SetLanguage(sitter.NewLanguage(g.lang())); err != nil {
 				t.Fatal(err)
 			}
-			if tree == nil || tree.RootNode().HasError() {
+			tree := parser.Parse([]byte(g.src), nil)
+			if tree == nil {
+				t.Fatalf("failed to parse %q", g.src)
+			}
+			defer tree.Close()
+			if tree.RootNode().HasError() {
 				t.Fatalf("failed to parse %q", g.src)
 			}
 		})

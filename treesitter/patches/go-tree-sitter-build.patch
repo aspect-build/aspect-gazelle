@@ -1,0 +1,53 @@
+diff --git a/BUILD.bazel b/BUILD.bazel
+new file mode 100644
+--- /dev/null
++++ b/BUILD.bazel
+@@ -0,0 +1,48 @@
++# Build file for github.com/tree-sitter/go-tree-sitter, added by
++# @aspect_go_treesitter_grammars//patches:go-tree-sitter-build.patch.
++# Gazelle cannot generate one: the cgo sources #include the C runtime from
++# the include/ and src/ directories, which hold no Go files.
++
++load("@io_bazel_rules_go//go:def.bzl", "go_library")
++load("@rules_cc//cc:defs.bzl", "cc_library")
++
++cc_library(
++    name = "tree_sitter_sources",
++    hdrs = glob([
++        "include/**/*.h",
++        "src/**/*.h",
++        "src/**/*.c",
++    ]),
++    defines = [
++        "_DEFAULT_SOURCE",
++        "_POSIX_C_SOURCE=200112L",
++    ],
++    includes = [
++        "include",
++        "src",
++    ],
++    visibility = ["//visibility:private"],
++)
++
++go_library(
++    name = "go-tree-sitter",
++    srcs = glob(
++        ["*.go"],
++        exclude = ["*_test.go"],
++    ) + [
++        "allocator.c",
++        "allocator.h",
++    ],
++    cdeps = [":tree_sitter_sources"],
++    cgo = True,
++    copts = ["-std=c11"],
++    importpath = "github.com/tree-sitter/go-tree-sitter",
++    visibility = ["//visibility:public"],
++    deps = ["@com_github_mattn_go_pointer//:go-pointer"],
++)
++
++alias(
++    name = "go_default_library",
++    actual = ":go-tree-sitter",
++    visibility = ["//visibility:public"],
++)

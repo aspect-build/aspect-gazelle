@@ -121,6 +121,14 @@ if [[ -n "$SRC_MODULE_ROOT" ]]; then
 	GRAMMARS_VERSION=$(sed -n 's/.*bazel_dep(name = "aspect_go_treesitter_grammars", version = "\([^"]*\)").*/\1/p' \
 		"${UNPACK_DIR}/${PREFIX}/MODULE.bazel")
 	USES_SMACKER=$(grep -c "github.com/smacker/go-tree-sitter" "${UNPACK_DIR}/${PREFIX}/go.mod" || true)
+	USES_GO_TREE_SITTER=$(grep -c "github.com/tree-sitter/go-tree-sitter" "${UNPACK_DIR}/${PREFIX}/go.mod" || true)
+	USES_PYTHON_GRAMMAR=0
+	# Linked directly (a BUILD dep on the grammar) or through a dependency that
+	# requires the grammar's Go module (the runner, via orion and rules_python).
+	if grep -rq --include=BUILD.bazel "@aspect_go_treesitter_grammars//python" "${UNPACK_DIR}/${PREFIX}" ||
+		grep -q "github.com/tree-sitter/tree-sitter-python" "${UNPACK_DIR}/${PREFIX}/go.mod"; then
+		USES_PYTHON_GRAMMAR=1
+	fi
 	if [[ "$GRAMMARS_VERSION" == "0.0.0" ]]; then
 		echo "${MODULE_NAME} depends on unreleased aspect_go_treesitter_grammars 0.0.0; bump it to a published treesitter-v* version" >&2
 		exit 1
@@ -196,7 +204,43 @@ common --linkopt=-no-pie
 EOF
 	fi
 
+	# Go module overrides the tree-sitter runtime and grammars need, as in
+	# treesitter/README.md. Only the root module's overrides are honored.
+	GO_DEPS_OVERRIDES=""
 	if [[ "$USES_SMACKER" != "0" ]]; then
+		GO_DEPS_OVERRIDES+='go_deps.module_override(
+    patch_strip = 1,
+    patches = ["@aspect_go_treesitter_grammars//patches:go-tree-sitter-abi15.patch"],
+    path = "github.com/smacker/go-tree-sitter",
+)
+'
+	fi
+	if [[ "$USES_GO_TREE_SITTER" != "0" ]]; then
+		GO_DEPS_OVERRIDES+='go_deps.gazelle_override(
+    build_file_generation = "off",
+    path = "github.com/tree-sitter/go-tree-sitter",
+)
+go_deps.module_override(
+    patch_strip = 1,
+    patches = ["@aspect_go_treesitter_grammars//patches:go-tree-sitter-build.patch"],
+    path = "github.com/tree-sitter/go-tree-sitter",
+)
+'
+	fi
+	if [[ "$USES_PYTHON_GRAMMAR" != "0" ]]; then
+		GO_DEPS_OVERRIDES+='go_deps.gazelle_override(
+    build_file_generation = "off",
+    path = "github.com/tree-sitter/tree-sitter-python",
+)
+go_deps.module_override(
+    patch_strip = 1,
+    patches = ["@aspect_go_treesitter_grammars//patches:tree-sitter-python-build.patch"],
+    path = "github.com/tree-sitter/tree-sitter-python",
+)
+'
+	fi
+
+	if [[ -n "$GO_DEPS_OVERRIDES" ]]; then
 		GRAMMARS_DEP=""
 		if [[ -n "$GRAMMARS_VERSION" ]]; then
 			GRAMMARS_DEP="bazel_dep(name = \"aspect_go_treesitter_grammars\", version = \"${GRAMMARS_VERSION}\")
@@ -204,18 +248,13 @@ EOF
 		fi
 		cat <<EOF
 
-The tree-sitter grammars need the ABI 15 runtime patch for
-\`github.com/smacker/go-tree-sitter\`. Go module overrides are only honored in the
-root module, so add to your own \`MODULE.bazel\`:
+The tree-sitter runtime and grammars need Go module overrides: a runtime patch,
+and Bazel build files Gazelle cannot generate. Go module overrides are only
+honored in the root module, so add to your own \`MODULE.bazel\`:
 
 \`\`\`starlark
 ${GRAMMARS_DEP}go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
-go_deps.module_override(
-    patch_strip = 1,
-    patches = ["@aspect_go_treesitter_grammars//patches:go-tree-sitter-abi15.patch"],
-    path = "github.com/smacker/go-tree-sitter",
-)
-\`\`\`
+${GO_DEPS_OVERRIDES}\`\`\`
 EOF
 	fi
 

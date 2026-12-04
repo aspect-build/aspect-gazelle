@@ -41,7 +41,8 @@ Compared with [writing Gazelle extensions in Go](https://github.com/bazelbuild/b
 > **The setup below is only required when building the Gazelle binary from source.** Users of [`aspect_gazelle_prebuilt`](../../prebuilt/) can skip it entirely.
 
 Tree-sitter AST queries use the grammars from [`aspect_go_treesitter_grammars`](../../treesitter/), which require a patch to the
-`github.com/smacker/go-tree-sitter` runtime. Go module overrides are only honored in the root module, so it must be applied in your `MODULE.bazel`:
+`github.com/smacker/go-tree-sitter` runtime and a Bazel build file for the `github.com/tree-sitter/tree-sitter-python` grammar.
+Go module overrides are only honored in the root module, so they must be applied in your `MODULE.bazel`:
 
 ```starlark
 bazel_dep(name = "aspect_gazelle_orion", version = "...")
@@ -52,6 +53,15 @@ go_deps.module_override(
     patch_strip = 1,
     patches = ["@aspect_go_treesitter_grammars//patches:go-tree-sitter-abi15.patch"],
     path = "github.com/smacker/go-tree-sitter",
+)
+go_deps.gazelle_override(
+    build_file_generation = "off",
+    path = "github.com/tree-sitter/tree-sitter-python",
+)
+go_deps.module_override(
+    patch_strip = 1,
+    patches = ["@aspect_go_treesitter_grammars//patches:tree-sitter-python-build.patch"],
+    path = "github.com/tree-sitter/tree-sitter-python",
 )
 ```
 
