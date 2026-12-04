@@ -695,21 +695,15 @@ func (c *JsGazelleConfig) GetSourceTarget(targetName string) *TargetGroup {
 }
 
 // AddTargetImport declares an import on the targetName group's target, in addition to those
-// inherited from ancestor packages. Declaring a symbol again replaces its earlier entry, so a
-// sub-package can change its mode. See [declaredImport].
+// inherited from ancestor packages. Declaring the same import again, with the same mode, has no
+// effect. See [declaredImport].
 func (c *JsGazelleConfig) AddTargetImport(targetName string, imp declaredImport) error {
-	if imp.id == "" {
-		return fmt.Errorf("missing symbol to import")
-	}
-
 	target := c.GetSourceTarget(targetName)
 	if target == nil {
 		return fmt.Errorf("Target %q not found in %q", targetName, c.rel)
 	}
 
-	if i := slices.IndexFunc(target.imports, func(d declaredImport) bool { return d.id == imp.id }); i >= 0 {
-		target.imports[i] = imp
-	} else {
+	if !slices.ContainsFunc(target.imports, func(d declaredImport) bool { return d.id == imp.id && d.nearest == imp.nearest }) {
 		target.imports = append(target.imports, imp)
 	}
 

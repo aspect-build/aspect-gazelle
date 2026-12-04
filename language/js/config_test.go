@@ -325,12 +325,16 @@ func TestAddTargetImportInheritance(t *testing.T) {
 	if err := child.AddTargetImport(DefaultLibraryName, declaredImport{id: "theme.yml"}); err != nil {
 		t.Fatal(err)
 	}
-	// Declaring an inherited symbol again replaces its entry rather than adding a second one.
+	// Declaring an inherited import again has no effect.
+	if err := child.AddTargetImport(DefaultLibraryName, declaredImport{id: "l10n.yml", nearest: true}); err != nil {
+		t.Fatal(err)
+	}
+	// The same id without nearest is a different import.
 	if err := child.AddTargetImport(DefaultLibraryName, declaredImport{id: "l10n.yml"}); err != nil {
 		t.Fatal(err)
 	}
 
-	want := []declaredImport{{id: "l10n.yml"}, {id: "theme.yml"}}
+	want := []declaredImport{{id: "l10n.yml", nearest: true}, {id: "theme.yml"}, {id: "l10n.yml"}}
 	if got := child.GetSourceTarget(DefaultLibraryName).imports; !slices.Equal(got, want) {
 		t.Errorf("child imports = %+v; want %+v", got, want)
 	}
