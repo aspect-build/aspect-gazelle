@@ -1,7 +1,7 @@
-github.com/aspect-build/aspect-gazelle/common v0.0.0-20261204071111-12b3a4d07e5f h1:Gkw3F7rYDgRa1zscJoFQISIrGNvxPeHe8acW1JDLRb0=
-github.com/aspect-build/aspect-gazelle/common v0.0.0-20261204071111-12b3a4d07e5f/go.mod h1:EuaU1wPD6TIJH5vZghbfkFHfW2PJgYPcwCmX+GwBg1E=
-github.com/aspect-build/aspect-gazelle/treesitter v0.0.0-20261204071111-12b3a4d07e5f h1:cTYDIipVXCDPWBDeEp+VHNPKFigk4Tt/GYWELWUAfvI=
-github.com/aspect-build/aspect-gazelle/treesitter v0.0.0-20261204071111-12b3a4d07e5f/go.mod h1:1fbCg547SY1LzuclKZ1alpKIcf+VVIWZeMjnmRjL1J8=
+github.com/aspect-build/aspect-gazelle/common v0.0.0-20261204073951-1201059a6ea9 h1:bqvldtI84qFOmUi44IwBigv6aRrCLon99RvpL2WW2Rc=
+github.com/aspect-build/aspect-gazelle/common v0.0.0-20261204073951-1201059a6ea9/go.mod h1:EuaU1wPD6TIJH5vZghbfkFHfW2PJgYPcwCmX+GwBg1E=
+github.com/aspect-build/aspect-gazelle/treesitter v0.0.0-20261204073951-1201059a6ea9 h1:EOt3QG8WOzeEUYCwoNhoLiBTnpYZ0sgWhDVZnq2YmO8=
+github.com/aspect-build/aspect-gazelle/treesitter v0.0.0-20261204073951-1201059a6ea9/go.mod h1:1fbCg547SY1LzuclKZ1alpKIcf+VVIWZeMjnmRjL1J8=
 github.com/bazel-contrib/bazel-gazelle/v2 v2.0.0-3 h1:Mq3iQ30V39RGCErrbnhHFOAcnxpWTIrk35Pc9guNfOY=
 github.com/bazel-contrib/bazel-gazelle/v2 v2.0.0-3/go.mod h1:B76PjnaM2KyUG8ypV/ePHHDmGbyUNZ2PCEdEQIJISQM=
 github.com/bazel-contrib/rules_jvm v0.35.0 h1:DbFvwFm5EFI8ZfQoLRz866no0rptdv2Hw0RxWna4bLw=

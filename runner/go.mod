@@ -4,10 +4,10 @@ go 1.27.4
 
 require (
 	github.com/EngFlow/gazelle_cc v0.6.0 // NOTE: keep in sync with MODULE.bazel
-	github.com/aspect-build/aspect-gazelle/common v0.0.0-20261204071111-12b3a4d07e5f
-	github.com/aspect-build/aspect-gazelle/language/js v0.0.0-20261204071111-12b3a4d07e5f
-	github.com/aspect-build/aspect-gazelle/language/kotlin v0.0.0-20261204071111-12b3a4d07e5f
-	github.com/aspect-build/aspect-gazelle/language/orion v0.0.0-20261204071111-12b3a4d07e5f
+	github.com/aspect-build/aspect-gazelle/common v0.0.0-20261204073951-1201059a6ea9
+	github.com/aspect-build/aspect-gazelle/language/js v0.0.0-20261204073951-1201059a6ea9
+	github.com/aspect-build/aspect-gazelle/language/kotlin v0.0.0-20261204073951-1201059a6ea9
+	github.com/aspect-build/aspect-gazelle/language/orion v0.0.0-20261204073951-1201059a6ea9
 	github.com/bazel-contrib/rules_python/gazelle v0.0.0-20261201135747-0efa53f12371
 	github.com/bazelbuild/bazel-gazelle v0.54.0 // NOTE: keep in sync with MODULE.bazel
 	github.com/bazelbuild/buildtools v0.0.0-20260904073137-eaa4d125b423
@@ -28,7 +28,7 @@ require (
 	github.com/alecthomas/participle/v2 v2.1.4 // indirect
 	github.com/apparentlymart/go-textseg/v15 v15.0.0 // indirect
 	github.com/apparentlymart/go-textseg/v17 v17.0.1 // indirect
-	github.com/aspect-build/aspect-gazelle/treesitter v0.0.0-20261204071111-12b3a4d07e5f // indirect
+	github.com/aspect-build/aspect-gazelle/treesitter v0.0.0-20261204073951-1201059a6ea9 // indirect
 	github.com/bazel-contrib/bazel-gazelle/v2 v2.0.0-3 // indirect
 	github.com/bazel-contrib/rules_jvm v0.35.0 // indirect
 	github.com/bazelbuild/rules_go v0.65.0 // indirect

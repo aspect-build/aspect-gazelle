@@ -3,8 +3,8 @@ module github.com/aspect-build/aspect-gazelle/language/kotlin
 go 1.27.4
 
 require (
-	github.com/aspect-build/aspect-gazelle/common v0.0.0-20261204071111-12b3a4d07e5f
-	github.com/aspect-build/aspect-gazelle/treesitter v0.0.0-20261204071111-12b3a4d07e5f
+	github.com/aspect-build/aspect-gazelle/common v0.0.0-20261204073951-1201059a6ea9
+	github.com/aspect-build/aspect-gazelle/treesitter v0.0.0-20261204073951-1201059a6ea9
 	github.com/bazel-contrib/rules_jvm v0.35.0
 	github.com/bazelbuild/bazel-gazelle v0.54.0
 	github.com/emirpasic/gods/v2 v2.0.0-alpha.0.20250312000129-1d83d5ae39fb

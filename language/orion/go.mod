@@ -3,8 +3,8 @@ module github.com/aspect-build/aspect-gazelle/language/orion
 go 1.27.4
 
 require (
-	github.com/aspect-build/aspect-gazelle/common v0.0.0-20261204071111-12b3a4d07e5f
-	github.com/aspect-build/aspect-gazelle/treesitter v0.0.0-20261204071111-12b3a4d07e5f
+	github.com/aspect-build/aspect-gazelle/common v0.0.0-20261204073951-1201059a6ea9
+	github.com/aspect-build/aspect-gazelle/treesitter v0.0.0-20261204073951-1201059a6ea9
 	github.com/bazelbuild/bazel-gazelle v0.54.0 // NOTE: keep in sync with MODULE.bazel
 	github.com/bazelbuild/buildtools v0.0.0-20260904073137-eaa4d125b423
 	github.com/bazelbuild/rules_go v0.65.0
