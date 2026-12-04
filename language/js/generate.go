@@ -1902,9 +1902,10 @@ func addLinkAllPackagesRule(cfg *JsGazelleConfig, args language.GenerateArgs, pn
 }
 
 // dropJsLibraryAssets removes the `assets` attribute from existing, a rule the target generates as
-// a js_library, which has no `assets` attribute and doesn't merge one. It applies to a ts_project
-// of any mapped kind becoming a js_library, and to an unmapped js_library with `assets`; a
-// js_library mapped to another kind may accept `assets`, so it is left alone. The removal is
+// a js_library, which has no `assets` attribute and doesn't merge one. It applies to a ts_project,
+// or the kind it is mapped to, becoming a js_library, and to an unmapped js_library with `assets`.
+// A rule of the kind js_library is mapped to may accept `assets`, so it is left alone, even when
+// ts_project maps to the same kind. The removal is
 // gazelle's own merge of `assets` alone: every entry not marked `# keep` goes, and the target's
 // current files reach `srcs` through generation.
 //
@@ -1912,10 +1913,16 @@ func addLinkAllPackagesRule(cfg *JsGazelleConfig, args language.GenerateArgs, pn
 // merge can't remove `assets` (the rule, attribute or an entry is kept, or the value is not a
 // plain list), or when pinned `srcs` don't hold a removed entry that is still one of the target's
 // files. js_asset_files matches are left to that directive's own check, so the user sees one
-// error for them.
+// error for them. existing is modified by the merge even when the pinned-`srcs` check then
+// fails; a generation error stops before any BUILD file is written.
 func dropJsLibraryAssets(args language.GenerateArgs, existing *rule.Rule, targetName string, info *TsProjectInfo, customAssets map[string]struct{}) error {
-	if existing.Attr("assets") == nil ||
-		!(isKind(args.Config, existing, TsProjectKind) || existing.Kind() == JsLibraryKind) {
+	if existing.Attr("assets") == nil {
+		return nil
+	}
+	if mapped := args.Config.KindMap[JsLibraryKind].KindName; mapped != "" && existing.Kind() == mapped {
+		return nil
+	}
+	if !isKind(args.Config, existing, TsProjectKind) && existing.Kind() != JsLibraryKind {
 		return nil
 	}
 
