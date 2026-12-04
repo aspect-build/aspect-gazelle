@@ -67,7 +67,7 @@ const (
 	Directive_Assets = "js_assets"
 	// The glob for additional asset files, in addition to assets detected within parsed source files.
 	Directive_AssetFiles = "js_asset_files"
-	// Declare a dependency on a target that no source file imports explicitly.
+	// Declare an import specifier that no source file imports explicitly.
 	Directive_Import = "js_import"
 
 	// TODO(deprecated): remove - replaced with js_files [group]

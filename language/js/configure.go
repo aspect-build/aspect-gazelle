@@ -368,7 +368,7 @@ func (c *JsGazelleConfig) parseImportDirective(value string) (string, declaredIm
 // import semantics, with the declaring package standing in for the importing file: a "./" or
 // "../" specifier is a file relative to the declaring package, and a bare specifier is a package.
 // A nearest import's file is relative to each directory the walk tries instead, so it must be a
-// relative specifier naming a file within the package.
+// relative specifier naming a file within each directory the walk tries.
 func (c *JsGazelleConfig) declaredImportId(spec string, nearest bool) (string, error) {
 	if strings.HasPrefix(spec, "/") {
 		return "", fmt.Errorf("%q is an absolute path; use a relative path such as \".%s\"", spec, spec)

@@ -601,7 +601,7 @@ func (ts *typeScriptLang) resolveImport(
 	imp := impStm.ImportSpec
 
 	// A declared nearest import (js_import ... nearest) resolves against the importing
-	// package and each of its ancestors instead of the bare spec.
+	// package's directory and each ancestor directory instead of the bare spec.
 	if impStm.Nearest {
 		return ts.resolveNearestImport(c, ix, from, impStm)
 	}
