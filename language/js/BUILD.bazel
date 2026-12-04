@@ -61,5 +61,8 @@ go_test(
         "resolve_test.go",
     ],
     embed = [":js"],
-    deps = ["@gazelle//rule"],
+    deps = [
+        "@gazelle//resolve",
+        "@gazelle//rule",
+    ],
 )
