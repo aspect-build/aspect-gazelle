@@ -31,7 +31,7 @@ local_path_override(
 single_version_override(
     module_name = "rules_python_gazelle_plugin",
     patch_strip = 1,
-    patches = ["//:rules_python_gazelle_smacker-go-tree-sitter.patch"],
+    patches = ["//:rules_python_gazelle_go-deps-tree-sitter.patch"],
 )
 
 # The LLVM and Rust toolchains needed to build the gazelle binary's Rust js
@@ -41,12 +41,16 @@ single_version_override(
 bazel_dep(name = "llvm", version = "0.8.18")
 
 # Go module overrides only apply in the root module, so this mirrors the runner's:
-# the ABI 15 tree-sitter runtime and the build files for the python grammar.
+# the build files for the tree-sitter runtime and the python grammar.
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
+go_deps.gazelle_override(
+    build_file_generation = "off",
+    path = "github.com/tree-sitter/go-tree-sitter",
+)
 go_deps.module_override(
     patch_strip = 1,
-    patches = ["@aspect_go_treesitter_grammars//patches:go-tree-sitter-abi15.patch"],
-    path = "github.com/smacker/go-tree-sitter",
+    patches = ["@aspect_go_treesitter_grammars//patches:go-tree-sitter-build.patch"],
+    path = "github.com/tree-sitter/go-tree-sitter",
 )
 go_deps.gazelle_override(
     build_file_generation = "off",
