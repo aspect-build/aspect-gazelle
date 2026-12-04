@@ -8,6 +8,6 @@ bcr_test_module:
       name: "Run test module"
       platform: ${{ platform }}
       bazel: ${{ bazel }}
-      # Parses a snippet with every grammar through the ABI 15 patched runtime.
+      # Parses a snippet with every grammar through the go-tree-sitter runtime.
       test_targets:
         - "//..."
