@@ -164,7 +164,7 @@ func (ts *typeScriptLang) sourceFileImports(c *config.Config, r *rule.Rule, f *r
 
 		for i, s := range srcPaths {
 			for impt := range toImportPaths(s) {
-				// An output directory holds what a source emits, never the source itself.
+				// out_dir, root_dir and declaration_dir paths hold what a source emits, never the source itself.
 				if i > 0 && impt == s && isTranspiledSourceFileType(s) {
 					continue
 				}
@@ -623,7 +623,7 @@ func (ts *typeScriptLang) resolveImport(
 	}
 
 	// Gazelle rule index
-	if resolution, match, err := ts.resolveExplicitImportFromIndex(c, ix, from, impStm); resolution != Resolution_NotFound {
+	if resolution, match, err := ts.resolveExplicitImportFromIndex(c, ix, from, impStm, impStm.Imp); resolution != Resolution_NotFound {
 		return resolution, match, err
 	}
 
@@ -640,7 +640,7 @@ func (ts *typeScriptLang) resolveImport(
 				ImportPath: impStm.ImportPath,
 				Optional:   impStm.Optional,
 			}
-			if resolution, match, err := ts.resolveExplicitImportFromIndex(c, ix, from, pImp); resolution != Resolution_NotFound {
+			if resolution, match, err := ts.resolveExplicitImportFromIndex(c, ix, from, pImp, impStm.Imp); resolution != Resolution_NotFound {
 				return resolution, match, err
 			}
 		}
@@ -693,7 +693,7 @@ func (ts *typeScriptLang) resolveNearestImport(
 		if len(matches) == 0 {
 			matches = findProtoImport(c, ix, candidate.Imp)
 		}
-		if resolution, match, err := resolveIndexMatches(matches, from, candidate); resolution != Resolution_NotFound {
+		if resolution, match, err := resolveIndexMatches(matches, from, candidate, candidate.Imp); resolution != Resolution_NotFound {
 			return resolution, match, err
 		}
 
@@ -735,19 +735,39 @@ func toEmittedImportSpec(impStm ImportStatement) (resolve.ImportSpec, bool) {
 	}, true
 }
 
+// overrideAdvice tells how to choose among the targets an import resolved to: a gazelle:resolve
+// directive for overrideImp. A directive for an emitted file such as pkg/x.js also applies to a
+// relative import of the source that emits it, such as './x.ts' (see toEmittedImportSpec), so
+// for a relative import of an emitted file the advice says so.
+func overrideAdvice(impStm ImportStatement, overrideImp string) string {
+	advice := fmt.Sprintf("choose one with a \"# gazelle:resolve %s %s <target>\" directive", LanguageName, overrideImp)
+	switch path.Ext(overrideImp) {
+	case ".js", ".mjs", ".cjs":
+		if isRelativeSpecifier(impStm.ImportPath) {
+			advice += ", which also applies to relative imports of the source file that emits " + overrideImp + " unless they have a directive of their own"
+		}
+	}
+	return advice
+}
+
+// resolveExplicitImportFromIndex resolves impStm against the rule index, as resolveIndexMatches
+// does. overrideImp is the spec an override of the import is looked up by.
 func (ts *typeScriptLang) resolveExplicitImportFromIndex(
 	c *config.Config,
 	ix *resolve.RuleIndex,
 	from label.Label,
-	impStm ImportStatement) (ResolutionType, []*label.Label, error) {
+	impStm ImportStatement,
+	overrideImp string) (ResolutionType, []*label.Label, error) {
 
 	matches := ix.FindRulesByImportWithConfig(c, impStm.ImportSpec, LanguageName)
-	return resolveIndexMatches(matches, from, impStm)
+	return resolveIndexMatches(matches, from, impStm, overrideImp)
 }
 
 // resolveIndexMatches turns the rules found for impStm into a resolution: none when it is a
-// self-import, an error when several rules match an import that is not a subpath import.
-func resolveIndexMatches(matches []resolve.FindResult, from label.Label, impStm ImportStatement) (ResolutionType, []*label.Label, error) {
+// self-import, an error when several rules match an import that is not a subpath import. The
+// error advises a gazelle:resolve directive for overrideImp, the spec an override of the import
+// is looked up by, which differs from impStm.Imp when impStm is a tsconfig expansion of it.
+func resolveIndexMatches(matches []resolve.FindResult, from label.Label, impStm ImportStatement, overrideImp string) (ResolutionType, []*label.Label, error) {
 	if len(matches) == 0 {
 		return Resolution_NotFound, nil, nil
 	}
@@ -765,8 +785,8 @@ func resolveIndexMatches(matches []resolve.FindResult, from label.Label, impStm 
 	if len(matches) > 1 && !node.IsSubpathImport(impStm.Imp) {
 		// Too many results, don't know which is correct
 		return Resolution_Error, nil, fmt.Errorf(
-			"Import %q from %q resolved to multiple targets (%s) - this must be fixed using the \"aspect:resolve\" directive",
-			impStm.ImportPath, impStm.SourcePath, targetListFromResults(matches))
+			"Import %q from %q resolved to multiple targets (%s) - %s",
+			impStm.ImportPath, impStm.SourcePath, targetListFromResults(matches), overrideAdvice(impStm, overrideImp))
 	}
 
 	results := make([]*label.Label, len(matches))
