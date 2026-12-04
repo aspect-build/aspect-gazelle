@@ -212,3 +212,138 @@ func TestAddTargetGlob(t *testing.T) {
 		}
 	})
 }
+
+func TestParseImportDirective(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		rel        string
+		value      string
+		wantGroup  string
+		wantImport declaredImport
+		wantErr    bool
+	}{
+		{
+			name:       "package",
+			value:      "lodash",
+			wantGroup:  DefaultLibraryName,
+			wantImport: declaredImport{spec: "lodash", id: "lodash"},
+		},
+		{
+			name:       "file relative to the root",
+			value:      "./l10n.yml",
+			wantGroup:  DefaultLibraryName,
+			wantImport: declaredImport{spec: "./l10n.yml", id: "l10n.yml"},
+		},
+		{
+			name:       "file relative to the declaring package",
+			rel:        "plain/consumer",
+			value:      "../theme.yml",
+			wantGroup:  DefaultLibraryName,
+			wantImport: declaredImport{spec: "../theme.yml", id: "plain/theme.yml"},
+		},
+		{
+			name:       "group and file",
+			value:      "e2e ./l10n.yml",
+			wantGroup:  "e2e",
+			wantImport: declaredImport{spec: "./l10n.yml", id: "l10n.yml"},
+		},
+		{
+			name:       "nearest file",
+			rel:        "foo",
+			value:      "./l10n.yml nearest",
+			wantGroup:  DefaultLibraryName,
+			wantImport: declaredImport{spec: "./l10n.yml", id: "l10n.yml", nearest: true},
+		},
+		{
+			name:       "group and nearest file",
+			value:      "e2e ./config/l10n.yml nearest",
+			wantGroup:  "e2e",
+			wantImport: declaredImport{spec: "./config/l10n.yml", id: "config/l10n.yml", nearest: true},
+		},
+		{
+			name:       "mode word before the symbol is positional",
+			value:      "nearest ./l10n.yml",
+			wantGroup:  "nearest",
+			wantImport: declaredImport{spec: "./l10n.yml", id: "l10n.yml"},
+		},
+		{
+			// A trailing "nearest" is always the mode word, so this is the package "e2e" with
+			// nearest, which needs a relative path.
+			name:    "a symbol named like the mode word is unrepresentable",
+			value:   "e2e nearest",
+			wantErr: true,
+		},
+		{name: "nearest package", value: "lodash nearest", wantErr: true},
+		{name: "nearest file outside the package", value: "../l10n.yml nearest", wantErr: true},
+		{name: "nearest package directory", value: "./ nearest", wantErr: true},
+		{name: "file outside the workspace", rel: "foo", value: "../../l10n.yml", wantErr: true},
+		{
+			// As in JS, "." is the directory, which resolves to its index file.
+			name:       "declaring package directory",
+			rel:        "foo",
+			value:      ".",
+			wantGroup:  DefaultLibraryName,
+			wantImport: declaredImport{spec: ".", id: "foo"},
+		},
+		{name: "workspace root directory", value: ".", wantErr: true},
+		{name: "absolute path", value: "/l10n.yml", wantErr: true},
+		{name: "absolute nearest path", value: "/l10n.yml nearest", wantErr: true},
+		{name: "empty", value: "", wantErr: true},
+		{name: "mode word only", value: "nearest", wantErr: true},
+		{name: "too many positionals", value: "a b c", wantErr: true},
+		{name: "too many positionals with mode word", value: "a b ./c nearest", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newRootConfig()
+			if tc.rel != "" {
+				c = c.NewChild(tc.rel)
+			}
+			group, imp, err := c.parseImportDirective(tc.value)
+
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("parseImportDirective(%q) = (%q, %+v, nil); want an error", tc.value, group, imp)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("parseImportDirective(%q): unexpected error: %v", tc.value, err)
+			}
+			if group != tc.wantGroup || imp != tc.wantImport {
+				t.Errorf("parseImportDirective(%q) = (%q, %+v); want (%q, %+v)",
+					tc.value, group, imp, tc.wantGroup, tc.wantImport)
+			}
+		})
+	}
+}
+
+func TestAddTargetImportInheritance(t *testing.T) {
+	root := newRootConfig()
+	if err := root.AddTargetImport(DefaultLibraryName, declaredImport{id: "l10n.yml", nearest: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	child := root.NewChild("foo")
+	if err := child.AddTargetImport(DefaultLibraryName, declaredImport{id: "theme.yml"}); err != nil {
+		t.Fatal(err)
+	}
+	// Declaring an inherited import again has no effect.
+	if err := child.AddTargetImport(DefaultLibraryName, declaredImport{id: "l10n.yml", nearest: true}); err != nil {
+		t.Fatal(err)
+	}
+	// The same id without nearest is a different import.
+	if err := child.AddTargetImport(DefaultLibraryName, declaredImport{id: "l10n.yml"}); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []declaredImport{{id: "l10n.yml", nearest: true}, {id: "theme.yml"}, {id: "l10n.yml"}}
+	if got := child.GetSourceTarget(DefaultLibraryName).imports; !slices.Equal(got, want) {
+		t.Errorf("child imports = %+v; want %+v", got, want)
+	}
+
+	// The child's declarations do not leak into the parent.
+	wantRoot := []declaredImport{{id: "l10n.yml", nearest: true}}
+	if got := root.GetSourceTarget(DefaultLibraryName).imports; !slices.Equal(got, wantRoot) {
+		t.Errorf("root imports = %+v; want %+v", got, wantRoot)
+	}
+}

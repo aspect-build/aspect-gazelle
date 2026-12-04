@@ -58,6 +58,7 @@ func (ts *typeScriptLang) KnownDirectives() []string {
 		Directive_TestFiles,
 		Directive_Assets,
 		Directive_AssetFiles,
+		Directive_Import,
 
 		// TODO(deprecated): remove
 		Directive_CustomTargetFiles,
@@ -269,6 +270,17 @@ func (ts *typeScriptLang) readDirectives(c *config.Config, rel string, f *rule.F
 				common.MisconfiguredErrorf(c, "directive %q: %s", Directive_AssetFiles, err)
 				return
 			}
+		case Directive_Import:
+			group, imp, err := config.parseImportDirective(value)
+			if err != nil {
+				common.MisconfiguredErrorf(c, "invalid value for directive %q: %s: %v", Directive_Import, d.Value, err)
+				return
+			}
+
+			if err := config.AddTargetImport(group, imp); err != nil {
+				common.MisconfiguredErrorf(c, "directive %q: %s", Directive_Import, err)
+				return
+			}
 		case Directive_Assets:
 			if value == "" {
 				common.MisconfiguredErrorf(c, "invalid value for directive %q: %s", Directive_Assets, d.Value)
@@ -312,4 +324,80 @@ func (ts *typeScriptLang) readDirectives(c *config.Config, rel string, f *rule.F
 			os.Exit(1)
 		}
 	}
+}
+
+// parseImportDirective parses a [Directive_Import] value into its optional target group and
+// the import it declares:
+//
+//	# gazelle:js_import [target_group] <specifier> [nearest]
+//
+// A trailing "nearest" is always read as the mode word, so a package named "nearest" cannot
+// be declared.
+func (c *JsGazelleConfig) parseImportDirective(value string) (string, declaredImport, error) {
+	var imp declaredImport
+
+	fields := strings.Fields(value)
+	if len(fields) > 0 && fields[len(fields)-1] == importModeNearest {
+		imp.nearest = true
+		fields = fields[:len(fields)-1]
+	}
+
+	group := DefaultLibraryName
+	switch len(fields) {
+	case 0:
+		return "", imp, fmt.Errorf("missing specifier to import")
+	case 1:
+		imp.spec = fields[0]
+	case 2:
+		group = c.ReverseMapTargetName(fields[0])
+		imp.spec = fields[1]
+	default:
+		return "", imp, fmt.Errorf("expected an optional target name, a specifier, and an optional %q", importModeNearest)
+	}
+
+	id, err := c.declaredImportId(imp.spec, imp.nearest)
+	if err != nil {
+		return "", imp, err
+	}
+	imp.id = id
+
+	return group, imp, nil
+}
+
+// declaredImportId returns the symbol a [Directive_Import] specifier resolves to. It follows JS
+// import semantics, with the declaring package standing in for the importing file: a "./" or
+// "../" specifier is a file relative to the declaring package, and a bare specifier is a package.
+// A nearest import's file is relative to each directory the walk tries instead, so it must be a
+// relative specifier naming a file within each directory the walk tries.
+func (c *JsGazelleConfig) declaredImportId(spec string, nearest bool) (string, error) {
+	if strings.HasPrefix(spec, "/") {
+		return "", fmt.Errorf("%q is an absolute path; use a relative path such as \".%s\"", spec, spec)
+	}
+
+	if !isRelativeSpecifier(spec) {
+		if nearest {
+			return "", fmt.Errorf("%q is a package; %q needs a relative path such as \"./%s\"", spec, importModeNearest, spec)
+		}
+		return spec, nil
+	}
+
+	base := c.rel
+	if nearest {
+		base = ""
+	}
+
+	id := path.Join(base, spec)
+	if id == "." || id == ".." || strings.HasPrefix(id, "../") {
+		if nearest {
+			return "", fmt.Errorf("%q must name a file within each directory to be imported with %q", spec, importModeNearest)
+		}
+		return "", fmt.Errorf("%q from %q does not name a file in the workspace", spec, c.rel)
+	}
+
+	return id, nil
+}
+
+// isRelativeSpecifier reports whether spec is a relative JS import specifier rather than a bare one.
+func isRelativeSpecifier(spec string) bool {
+	return spec == "." || spec == ".." || strings.HasPrefix(spec, "./") || strings.HasPrefix(spec, "../")
 }

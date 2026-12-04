@@ -131,6 +131,14 @@ func (ts *typeScriptLang) tsPackageInfoToRelsToIndex(cfg *JsGazelleConfig, args 
 	for it := info.imports.Iterator(); it.Next(); {
 		impt := it.Value()
 
+		// A nearest import is a path relative to each directory its walk tries.
+		if impt.Nearest {
+			for rel := range ancestorRels(cfg.rel) {
+				i = append(i, joinPkg(rel, impt.Imp))
+			}
+			continue
+		}
+
 		// Might be a direct import of a file or dir
 		i = append(i, impt.Imp)
 
@@ -600,16 +608,13 @@ func (ts *typeScriptLang) getPackageJson(c *config.Config, rel string) (*node.Pa
 // Unlike a pnpm project this honors any package.json, including nested and
 // non-workspace ones, matching the node module resolution algorithm.
 func (ts *typeScriptLang) packageScopeDir(rel string) (string, bool) {
-	for {
-		if _, found := ts.packageJsonDirs[rel]; found {
-			return rel, true
+	for dir := range ancestorRels(rel) {
+		if _, found := ts.packageJsonDirs[dir]; found {
+			return dir, true
 		}
-		if rel == "" {
-			return "", false
-		}
-		base, _ := path.Split(rel)
-		rel = strings.TrimSuffix(base, "/")
 	}
+
+	return "", false
 }
 
 // collectTsConfigPackageJsonDeps returns label deps for every package.json file
@@ -1130,6 +1135,7 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 
 	// Project data combined from all files.
 	info := newTsProjectInfo(group.name)
+
 	for _, f := range sourceFiles {
 		info.sources.Add(f)
 	}
@@ -1207,6 +1213,33 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 					dataFiles = slices.Delete(dataFiles, dataIdx, dataIdx+1)
 				}
 			}
+		}
+	}
+
+	// Imports declared on this target group (see [Directive_Import]), minus any js_ignore_imports
+	// matches against the specifier as written. They are resolved alongside parsed imports, with
+	// a nearest import walking up the directory tree (see resolveNearestImport). They are added once
+	// parsed imports have claimed local data files, since a declared import only adds a dep, and
+	// are skipped when a source file already imports them.
+	for _, declared := range group.imports {
+		if cfg.IsImportIgnored(declared.spec) {
+			continue
+		}
+		imp := ImportStatement{
+			ImportSpec: resolve.ImportSpec{
+				Lang: LanguageName,
+				Imp:  declared.id,
+			},
+			ImportPath: declared.id,
+			// Not a file: name the directive so an unresolved import points at what declared it
+			SourcePath: "# gazelle:" + Directive_Import,
+			// Always optional. A directive cascades to every sub-package, so "no provider here"
+			// is the common case rather than an error.
+			Optional: true,
+			Nearest:  declared.nearest,
+		}
+		if !info.imports.Contains(imp) {
+			info.AddImport(imp)
 		}
 	}
 
@@ -1676,6 +1709,19 @@ func joinPkg(pkg, rel string) string {
 	}
 	// rel is already workspace-relative and should not need path cleaning.
 	return pkg + "/" + rel
+}
+
+// ancestorRels yields rel followed by each of its ancestor directories, ending with the workspace root ("").
+func ancestorRels(rel string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for {
+			if !yield(rel) || rel == "" {
+				return
+			}
+			base, _ := path.Split(rel)
+			rel = strings.TrimSuffix(base, "/")
+		}
+	}
 }
 
 // toImportPaths returns an iterator over all paths that p can be imported as.

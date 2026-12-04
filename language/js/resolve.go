@@ -345,15 +345,7 @@ func (ts *typeScriptLang) CrossResolve(c *config.Config, ix *resolve.RuleIndex, 
 		results = append(results, ts.findPackageImport(c, ix, fromRel, impPkg, impSubpath)...)
 	}
 
-	// proto_library() targets when js_proto=aspect. The proto plugin owns the
-	// proto_library kind and indexes each src under Lang: "proto"; we translate
-	// the *_pb js import back to the proto src and query that index.
-	if cfg, ok := c.Exts[LanguageName].(*JsGazelleConfig); ok && cfg.ProtoAspectEnabled() {
-		if protoSrc, ok := jsProtoImpToProtoSrc(imp.Imp); ok {
-			protoSpec := resolve.ImportSpec{Lang: "proto", Imp: protoSrc}
-			results = append(results, ix.FindRulesByImport(protoSpec, "proto")...)
-		}
-	}
+	results = append(results, findProtoImport(c, ix, imp.Imp)...)
 
 	// Imports of js from other languages. Simulate importing from js.
 	if lang != LanguageName {
@@ -363,6 +355,18 @@ func (ts *typeScriptLang) CrossResolve(c *config.Config, ix *resolve.RuleIndex, 
 	}
 
 	return results
+}
+
+// findProtoImport returns the proto_library() targets for a proto-generated js import when
+// js_proto=aspect. The proto plugin owns the proto_library kind and indexes each src under
+// Lang: "proto"; the *_pb js import is translated back to the proto src and that index queried.
+func findProtoImport(c *config.Config, ix *resolve.RuleIndex, imp string) []resolve.FindResult {
+	if cfg, ok := c.Exts[LanguageName].(*JsGazelleConfig); ok && cfg.ProtoAspectEnabled() {
+		if protoSrc, ok := jsProtoImpToProtoSrc(imp); ok {
+			return ix.FindRulesByImport(resolve.ImportSpec{Lang: "proto", Imp: protoSrc}, "proto")
+		}
+	}
+	return nil
 }
 
 // jsProtoImpToProtoSrc translates a JS/TS proto-generated import spec
@@ -519,16 +523,12 @@ func (ts *typeScriptLang) resolveImports(
 	for it.Next() {
 		imp := it.Value()
 
-		// Overrides override all
-		if override, ok := resolve.FindRuleWithOverride(c, imp.ImportSpec, LanguageName); ok {
-			deps.Add(&override)
-			continue
-		}
-
-		// JS Overrides (js_resolve) override all
-		if res := cfg.GetResolution(imp.Imp); res != nil {
-			deps.Add(res)
-			continue
+		// Overrides override all. A nearest import checks them for each directory it tries instead.
+		if !imp.Nearest {
+			if override := findOverride(c, cfg, imp.ImportSpec); override != nil {
+				deps.Add(override)
+				continue
+			}
 		}
 
 		resolutionType, resolved, err := ts.resolveImport(c, ix, from, imp, groupName)
@@ -536,7 +536,11 @@ func (ts *typeScriptLang) resolveImports(
 			return err
 		}
 
-		types := ts.resolveImportTypes(c, ix, resolutionType, from, imp)
+		// A nearest import names a file in some package, never an npm package or ambient module.
+		var types []*label.Label
+		if !imp.Nearest {
+			types = ts.resolveImportTypes(c, ix, resolutionType, from, imp)
+		}
 		for _, typesDep := range types {
 			deps.Add(typesDep)
 		}
@@ -596,6 +600,12 @@ func (ts *typeScriptLang) resolveImport(
 ) (ResolutionType, []*label.Label, error) {
 	imp := impStm.ImportSpec
 
+	// A declared nearest import (js_import ... nearest) resolves against the importing
+	// package's directory and each ancestor directory instead of the bare spec.
+	if impStm.Nearest {
+		return ts.resolveNearestImport(c, ix, from, impStm)
+	}
+
 	// Gazelle rule index
 	if resolution, match, err := ts.resolveExplicitImportFromIndex(c, ix, from, impStm); resolution != Resolution_NotFound {
 		return resolution, match, err
@@ -633,6 +643,61 @@ func (ts *typeScriptLang) resolveImport(
 	return Resolution_NotFound, nil, nil
 }
 
+// resolveNearestImport resolves a declared nearest import by trying the import spec prefixed
+// with the importing package's directory and each of its ancestor directories, ending with the
+// bare spec at the workspace root. As with Node's node_modules lookup these are directories, not
+// only Bazel packages. The first directory with a provider wins: a gazelle:resolve or js_resolve
+// override of that directory's path, an indexed rule, or the raw file. When the nearest provider
+// is the importing target itself the import is satisfied, and further ancestors are not tried.
+//
+// Each candidate is a file path, so it is looked up in the rule index, and for a proto-generated
+// file in the proto_library() index, but not cross-resolved, which would read its first segment
+// as an npm package name.
+func (ts *typeScriptLang) resolveNearestImport(
+	c *config.Config,
+	ix *resolve.RuleIndex,
+	from label.Label,
+	impStm ImportStatement,
+) (ResolutionType, []*label.Label, error) {
+	cfg := c.Exts[LanguageName].(*JsGazelleConfig)
+
+	for rel := range ancestorRels(from.Pkg) {
+		candidate := impStm
+		candidate.ImportSpec = resolve.ImportSpec{
+			Lang: impStm.ImportSpec.Lang,
+			Imp:  joinPkg(rel, impStm.Imp),
+		}
+		candidate.ImportPath = candidate.Imp
+
+		if override := findOverride(c, cfg, candidate.ImportSpec); override != nil {
+			return Resolution_Label, []*label.Label{override}, nil
+		}
+
+		matches := ix.FindRulesByImport(candidate.ImportSpec, LanguageName)
+		if len(matches) == 0 {
+			matches = findProtoImport(c, ix, candidate.Imp)
+		}
+		if resolution, match, err := resolveIndexMatches(matches, from, candidate); resolution != Resolution_NotFound {
+			return resolution, match, err
+		}
+
+		// Nothing indexed, but the package may hold the raw file.
+		if importLabel := ts.getImportLabel(candidate.Imp); importLabel != nil {
+			return Resolution_File, []*label.Label{importLabel}, nil
+		}
+	}
+
+	return Resolution_NotFound, nil, nil
+}
+
+// findOverride returns the label a gazelle:resolve or js_resolve directive maps spec to, or nil.
+func findOverride(c *config.Config, cfg *JsGazelleConfig, spec resolve.ImportSpec) *label.Label {
+	if override, ok := resolve.FindRuleWithOverride(c, spec, LanguageName); ok {
+		return &override
+	}
+	return cfg.GetResolution(spec.Imp)
+}
+
 func (ts *typeScriptLang) resolveExplicitImportFromIndex(
 	c *config.Config,
 	ix *resolve.RuleIndex,
@@ -640,6 +705,12 @@ func (ts *typeScriptLang) resolveExplicitImportFromIndex(
 	impStm ImportStatement) (ResolutionType, []*label.Label, error) {
 
 	matches := ix.FindRulesByImportWithConfig(c, impStm.ImportSpec, LanguageName)
+	return resolveIndexMatches(matches, from, impStm)
+}
+
+// resolveIndexMatches turns the rules found for impStm into a resolution: none when it is a
+// self-import, an error when several rules match an import that is not a subpath import.
+func resolveIndexMatches(matches []resolve.FindResult, from label.Label, impStm ImportStatement) (ResolutionType, []*label.Label, error) {
 	if len(matches) == 0 {
 		return Resolution_NotFound, nil, nil
 	}
