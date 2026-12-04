@@ -1977,11 +1977,11 @@ func dropJsLibraryAssets(args language.GenerateArgs, existing *rule.Rule, target
 	return nil
 }
 
-// pinnedSrcFiles returns the files r's pinned `srcs` hold: list entries that name a file in this
-// package in the main repository (see packageFile) and globs expanded against the package's
-// files, through `+` and parentheses. Other values, such as a select() or a variable, add nothing,
-// so a file listed only there counts as not held and the caller reports it rather than risk
-// dropping it.
+// pinnedSrcFiles returns the files r's pinned `srcs` certainly hold: entries of plain lists,
+// through `+` and parentheses, that name a file in this package in the main repository (see
+// packageFile). A glob, a select() or a variable adds nothing, since gazelle can't evaluate them
+// exactly as Bazel does, so a file listed only there counts as not held and the caller reports it
+// rather than risk dropping it.
 func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) map[string]bool {
 	files := make(map[string]bool)
 	var add func(e bzl.Expr)
@@ -2002,12 +2002,6 @@ func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) map[string]bool {
 			}
 		case *bzl.ParenExpr:
 			add(e.X)
-		case *bzl.CallExpr:
-			if expanded, err := ruleUtils.ExpandSrcs(args.RegularFiles, e); err == nil {
-				for _, f := range expanded {
-					files[f] = true
-				}
-			}
 		}
 	}
 	add(r.Attr("srcs"))
@@ -2023,24 +2017,21 @@ func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) map[string]bool {
 //   - `:logo.svg` names a file in this package;
 //   - `//pkg:logo.svg`, or `//pkg` for `//pkg:pkg`, names a file when pkg is this package.
 //
-// mainRepo reports whether s is certainly in the main repository: it has no repository, the
-// empty apparent or canonical one (`@//`, `@@//`), or the module's own name. The main repository
-// can also go by names gazelle doesn't know (a module's `repo_name`, a WORKSPACE name), so
+// mainRepo reports whether s is certainly in the main repository: it has no repository, or the
+// empty apparent or canonical one (`@//`, `@@//`). The main repository can also go by names
+// gazelle can't be sure of (the module name, a module's `repo_name`, a WORKSPACE name), so
 // callers that must not drop a file treat a label in this package as this package's file
 // whatever its repository, and callers that must not claim a file require mainRepo too.
 func packageFile(args language.GenerateArgs, s string) (name string, inPackage, mainRepo bool) {
-	repo, canonical, rest := "", false, s
+	repo, rest := "", s
 	if strings.HasPrefix(s, "@") {
 		i := strings.Index(s, "//")
 		if i < 0 {
 			return s, true, true
 		}
-		repo, rest = s[1:i], s[i:]
-		if strings.HasPrefix(repo, "@") {
-			repo, canonical = repo[1:], true
-		}
+		repo, rest = strings.TrimPrefix(s[1:i], "@"), s[i:]
 	}
-	mainRepo = repo == "" || (!canonical && repo == args.Config.RepoName)
+	mainRepo = repo == ""
 
 	switch {
 	case strings.HasPrefix(rest, ":"):
