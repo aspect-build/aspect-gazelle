@@ -70,8 +70,11 @@ emit_changelog() {
 
 # ---- Source-module releases (aspect_gazelle_js, _orion, _runner, ...) ----
 # These ship no prebuilt binaries; the archive is just the module's subtree
-# hoisted to the archive root, with the module version patched in. Add a module
-# by adding a "<tag-prefix>*) <module root>" case below (and its .bcr templates).
+# hoisted to the archive root. Add a module by adding a
+# "<tag-prefix>*) <module root>" case below (and its .bcr templates).
+#
+# The archive's MODULE.bazel keeps its checked-in version (unset); publish-to-bcr
+# stamps the release version into the BCR entry as module_dot_bazel_version.patch.
 #
 # SRC_MODULE_DEPS lists the in-repo dirs the module depends on, so the changelog
 # also reports changes to those shared modules (e.g. common). Set it to the
@@ -109,10 +112,6 @@ if [[ -n "$SRC_MODULE_ROOT" ]]; then
 	ROOT_SLASHES=$(tr -cd '/' <<<"$SRC_MODULE_ROOT" | wc -c)
 	git archive --format=tar --prefix="${PREFIX}/" "${TAG}" -- "$SRC_MODULE_ROOT" |
 		tar --strip-components=$((ROOT_SLASHES + 2)) -xf - -C "${UNPACK_DIR}/${PREFIX}"
-
-	# Patch the module version (0.0.0 -> real).
-	sed -i "s/^    version = \"0\.0\.0\"/    version = \"${MODULE_VERSION}\"/" \
-		"${UNPACK_DIR}/${PREFIX}/MODULE.bazel"
 
 	# Module name + dep pins, surfaced in the consumer setup notes below.
 	MODULE_NAME=$(sed -n 's/^    name = "\([^"]*\)",$/\1/p' "${UNPACK_DIR}/${PREFIX}/MODULE.bazel" | head -1)
@@ -306,10 +305,6 @@ mkdir -p "${PATCH_DIR}/${PREFIX}"
 	echo "PREBUILT_TAG = \"${TAG}\""
 } >"${PATCH_DIR}/${PREFIX}/integrity.bzl"
 
-# MODULE.bazel with real version
-sed "s/^    version = \"0\.0\.0\"/    version = \"${MODULE_VERSION}\"/" \
-	prebuilt/MODULE.bazel >"${PATCH_DIR}/${PREFIX}/MODULE.bazel"
-
 # def.bzl generated from runner/def.bzl
 {
 	echo "# Generated from runner/def.bzl by the release process. Do not edit manually."
@@ -319,13 +314,11 @@ sed "s/^    version = \"0\.0\.0\"/    version = \"${MODULE_VERSION}\"/" \
 # Delete placeholder files from the archive and append patched ones
 tar --file "$ARCHIVE_TMP" --delete \
 	"${PREFIX}/integrity.bzl" \
-	"${PREFIX}/MODULE.bazel" \
 	"${PREFIX}/def.bzl"
 
 tar --file "$ARCHIVE_TMP" --append \
 	-C "$PATCH_DIR" \
 	"${PREFIX}/integrity.bzl" \
-	"${PREFIX}/MODULE.bazel" \
 	"${PREFIX}/def.bzl"
 
 gzip <"$ARCHIVE_TMP" >"$ARCHIVE"

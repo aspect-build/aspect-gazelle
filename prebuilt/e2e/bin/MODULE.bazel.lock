@@ -141,7 +141,7 @@
     "@@aspect_gazelle_prebuilt+//:extensions.bzl%prebuilt_extension": {
       "general": {
         "bzlTransitiveDigest": "i4J9OchpW3DmK63PueKIo8TG1hkCqVIt7msQQ9rmLoU=",
-        "usagesDigest": "Wf1jghyVgLoVcUGlyIaLIKmtjn5oVB0Etrd0r14ZyLw=",
+        "usagesDigest": "efz42n1hJ/3TLnRHRmIzpD8WdB+dSnuUBFXlLWajw1s=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},
         "envVariables": {},

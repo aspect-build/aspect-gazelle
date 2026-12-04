@@ -1,6 +1,5 @@
 module(
     name = "aspect_gazelle_prebuilt",
-    version = "0.0.0",
     bazel_compatibility = [">=7.6.0"],
 )
 
