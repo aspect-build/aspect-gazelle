@@ -43,9 +43,6 @@ because their cgo sources `#include` C files from directories that hold no Go co
 - `patches/tree-sitter-python-build.patch` adds the build files for the
   `github.com/tree-sitter/tree-sitter-python` grammar behind `//python`.
 
-`patches/go-tree-sitter-abi15.patch` upgrades the C runtime bundled in
-[`smacker/go-tree-sitter`][smacker] to ABI 15, for consumers that still parse with that binding.
-
 The patches are applied automatically when this module is the root (via the dev-only `go_deps`
 overrides in `MODULE.bazel`). Go module overrides are only honored in the root module, so every
 consumer must apply the ones it needs in its own `MODULE.bazel`:
@@ -79,4 +76,3 @@ go_deps.module_override(
 [gazelle]: https://github.com/aspect-build/aspect-gazelle
 [common-tree]: https://github.com/aspect-build/aspect-gazelle/tree/main/common/treesitter
 [go-tree-sitter]: https://github.com/tree-sitter/go-tree-sitter
-[smacker]: https://github.com/smacker/go-tree-sitter
