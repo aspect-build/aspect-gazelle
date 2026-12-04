@@ -1,7 +1,0 @@
-filegroup(
-    name = "the-list",
-    srcs = [
-        "groups.axl",
-        "list.axl",
-    ],
-)

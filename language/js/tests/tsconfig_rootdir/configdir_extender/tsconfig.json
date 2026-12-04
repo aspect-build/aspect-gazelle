@@ -1,6 +1,0 @@
-{
-    "compilerOptions": {
-        "rootDir": "${configDir}/src"
-    },
-    "references": [{ "path": ".." }]
-}

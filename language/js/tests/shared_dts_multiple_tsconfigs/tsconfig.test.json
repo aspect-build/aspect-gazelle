@@ -1,8 +1,0 @@
-{
-  "compilerOptions": {
-    "types": ["./index.d.ts"]
-  },
-  "references": [
-    { "path": "./tsconfig.json" }
-  ]
-}

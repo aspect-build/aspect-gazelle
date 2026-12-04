@@ -1,1 +1,0 @@
-EXTERNAL_SUFFIX = "files"

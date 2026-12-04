@@ -1,3 +1,0 @@
-Warning: Failed to validate dependencies for target "@validate_import_statements_warn":
-
-Import "bad-import" from "main.ts" is an unknown js dependency

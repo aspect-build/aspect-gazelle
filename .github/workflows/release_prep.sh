@@ -123,7 +123,10 @@ if [[ -n "$SRC_MODULE_ROOT" ]]; then
 	USES_SMACKER=$(grep -c "github.com/smacker/go-tree-sitter" "${UNPACK_DIR}/${PREFIX}/go.mod" || true)
 	USES_GO_TREE_SITTER=$(grep -c "github.com/tree-sitter/go-tree-sitter" "${UNPACK_DIR}/${PREFIX}/go.mod" || true)
 	USES_PYTHON_GRAMMAR=0
-	if grep -rq --include=BUILD.bazel "@aspect_go_treesitter_grammars//python" "${UNPACK_DIR}/${PREFIX}"; then
+	# Linked directly (a BUILD dep on the grammar) or through a dependency that
+	# requires the grammar's Go module (the runner, via orion and rules_python).
+	if grep -rq --include=BUILD.bazel "@aspect_go_treesitter_grammars//python" "${UNPACK_DIR}/${PREFIX}" ||
+		grep -q "github.com/tree-sitter/tree-sitter-python" "${UNPACK_DIR}/${PREFIX}/go.mod"; then
 		USES_PYTHON_GRAMMAR=1
 	fi
 	if [[ "$GRAMMARS_VERSION" == "0.0.0" ]]; then

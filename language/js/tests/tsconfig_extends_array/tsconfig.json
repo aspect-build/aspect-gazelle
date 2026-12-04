@@ -1,3 +1,0 @@
-{
-    "extends": ["./a/tsconfig.json", "./b/tsconfig.json", "./c/tsconfig.json"]
-}

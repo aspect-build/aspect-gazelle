@@ -1,6 +1,0 @@
-{
-  "private": true,
-  "dependencies": {
-    "@lib/pkg": "workspace:*"
-  }
-}

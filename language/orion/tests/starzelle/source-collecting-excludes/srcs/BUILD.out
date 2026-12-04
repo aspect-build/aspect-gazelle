@@ -1,7 +1,0 @@
-filegroup(
-    name = "the-list",
-    srcs = [
-        "a.js",
-        "b.js",
-    ],
-)

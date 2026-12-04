@@ -1,3 +1,0 @@
-########################
-# Import bazelrc presets
-import %workspace%/../tools/preset.bazelrc
