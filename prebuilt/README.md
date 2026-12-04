@@ -118,9 +118,10 @@ real values:
 | File | Placeholder → Release value |
 |------|-----------------------------|
 | `integrity.bzl` | zeroed sha256s and `0.0.0` tag → real sha256s and full release tag |
-| `MODULE.bazel` | `0.0.0` → stripped version e.g. `2026.12.3` |
 | `def.bzl` | forwarding stub → generated from `runner/def.bzl` with `@aspect_gazelle_runner` replaced by `@aspect_gazelle_prebuilt` |
 
 That patched archive is what BCR downloads — the GitHub repository itself retains
 only the placeholder values. After the GitHub Release is published,
 `publish-to-bcr` opens a PR against the Bazel Central Registry automatically.
+`MODULE.bazel` has no `version` in the repository or the archive; `publish-to-bcr`
+adds it to the BCR entry with a `module_dot_bazel_version.patch`.
