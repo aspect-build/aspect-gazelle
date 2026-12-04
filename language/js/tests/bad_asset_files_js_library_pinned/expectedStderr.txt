@@ -1,0 +1,1 @@
+Source rule generation error: target "lib" has no transpiled sources and resolves to js_library, and its existing rule is kept, has pinned "srcs" or has "assets", so the "js_asset_files" matches logo.svg can't be added to its "srcs"; list them in "srcs" by hand or remove the directive

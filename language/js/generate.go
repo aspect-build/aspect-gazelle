@@ -1143,8 +1143,8 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 		info.sources.Add(f)
 	}
 
-	// Asset files collected via custom asset globs. Added to the sources but
-	// always emitted as `assets`, never parsed or emitted as `srcs`.
+	// Asset files collected via custom asset globs. Added to the sources, never
+	// parsed, and emitted as `assets` of a ts_project or `srcs` of a js_library.
 	customAssets := make(map[string]struct{}, len(assetFiles))
 	for _, f := range assetFiles {
 		customAssets[f] = struct{}{}
@@ -1278,8 +1278,21 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 			sourceRule.DelAttr("assets")
 		}
 	} else {
-		// js_library has no `assets` attribute, so asset files, including js_asset_files
-		// matches, are `srcs`, as non-source js_files matches are.
+		// js_library has no `assets` attribute, so non-source files and js_asset_files matches
+		// are `srcs`. That needs gazelle to own the target's `srcs` with no `assets` to reconcile,
+		// so js_asset_files matches are an error for an existing rule that is kept, has pinned
+		// `srcs` or has an `assets` attribute.
+		if len(customAssets) > 0 && existing != nil &&
+			(existing.ShouldKeep() || srcsArePinned(existing) || existing.Attr("assets") != nil) {
+			assets := setToSlice(customAssets)
+			slices.Sort(assets)
+			return nil, fmt.Errorf(
+				"target %q has no transpiled sources and resolves to %s, and its existing rule is kept, "+
+					"has pinned \"srcs\" or has \"assets\", so the %q matches %s can't be added to its \"srcs\"; "+
+					"list them in \"srcs\" by hand or remove the directive",
+				targetName, JsLibraryKind, Directive_AssetFiles, strings.Join(assets, ", "),
+			)
+		}
 		sourceRule.SetAttr("srcs", info.sources.Values())
 		sourceRule.DelAttr("assets")
 	}
