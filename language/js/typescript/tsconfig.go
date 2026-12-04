@@ -676,6 +676,7 @@ func (c TsConfig) expandPathsMatch(importPath string) string {
 }
 
 // Expand the given path to all possible mapped paths for this config, in priority order.
+// p is the specifier as written in the file from, a workspace path.
 //
 // Path matching algorithm based on ESBuild implementation
 // Inspired by: https://github.com/evanw/esbuild/blob/deb93e92267a96575a6e434ff18421f4ef0605e4/internal/resolver/resolver.go#L1831-L1945
@@ -743,13 +744,81 @@ func (c TsConfig) ExpandPaths(from, p string) []string {
 		possible = append(possible, baseUrlPath)
 	}
 
-	// Add 'rootDirs' as alternate directories for relative imports
-	// https://www.typescriptlang.org/tsconfig#rootDirs
-	for _, v := range c.VirtualRootDirs {
-		possible = append(possible, cleanJoin3(v, "", p))
+	return append(possible, c.expandRootDirs(from, p)...)
+}
+
+// expandRootDirs returns the workspace paths that p, imported from the file
+// from, may name through 'rootDirs', which merges the listed directories into
+// one virtual directory. See https://www.typescriptlang.org/tsconfig#rootDirs
+//
+// A relative p is resolved as tsc resolves it: p is joined to the directory of
+// from, the longest rootDir containing the result is stripped from it, and what
+// remains is joined to each rootDir. A relative import from outside every
+// rootDir maps nowhere. Paths outside the workspace are dropped.
+//
+// A bare p is joined to each rootDir. tsc never maps a bare specifier through
+// rootDirs; the join is kept deliberately, for compatibility with
+// configurations that rely on it, as the tsconfig_rootdirs/src3 test does.
+func (c TsConfig) expandRootDirs(from, p string) []string {
+	if len(c.VirtualRootDirs) == 0 {
+		return nil
 	}
 
+	suffix := p
+	if isRelativePath(p) {
+		candidate := path.Join(path.Dir(from), p)
+		matchedLen := -1
+		for _, v := range c.VirtualRootDirs {
+			root := path.Join(c.ConfigDir, v)
+			if rest, ok := cutDirPrefix(candidate, root); ok && dirPrefixLen(root) > matchedLen {
+				suffix, matchedLen = rest, dirPrefixLen(root)
+			}
+		}
+		if matchedLen < 0 {
+			return nil
+		}
+	}
+
+	possible := make([]string, 0, len(c.VirtualRootDirs))
+	for _, v := range c.VirtualRootDirs {
+		if mapped := cleanJoin3(c.ConfigDir, v, suffix); !isOutsideWorkspace(mapped) {
+			possible = append(possible, mapped)
+		}
+	}
 	return possible
+}
+
+// isOutsideWorkspace reports whether the clean workspace-relative path p
+// leaves the workspace.
+func isOutsideWorkspace(p string) bool {
+	return p == ".." || strings.HasPrefix(p, "../")
+}
+
+// cutDirPrefix returns p relative to dir when p is dir or lies beneath it.
+// Both are clean paths relative to the workspace root, ".". A p outside the
+// workspace is beneath no dir.
+func cutDirPrefix(p, dir string) (string, bool) {
+	switch {
+	case isOutsideWorkspace(p):
+		return "", false
+	case dir == ".":
+		return p, true
+	case p == dir:
+		return ".", true
+	case strings.HasPrefix(p, dir) && p[len(dir)] == '/':
+		return p[len(dir)+1:], true
+	default:
+		return "", false
+	}
+}
+
+// dirPrefixLen is the length of the prefix a clean workspace-relative dir
+// strips from the paths beneath it: none for the workspace root.
+func dirPrefixLen(dir string) int {
+	if dir == "." {
+		return 0
+	}
+	return len(dir)
 }
 
 // Equivalent to path.Join(a, b, c) but uses minimal string concatenation and
