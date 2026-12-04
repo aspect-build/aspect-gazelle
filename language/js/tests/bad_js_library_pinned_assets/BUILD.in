@@ -1,4 +1,4 @@
-# gazelle:js_files **/*.{ts,svg}
+# gazelle:js_asset_files *.svg
 
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 

@@ -1252,30 +1252,45 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 	}
 	sourceRule := rule.NewRule(ruleKind, targetName)
 
-	// js_library has no `assets` attribute and doesn't merge one. A ts_project becoming a
-	// js_library, or a js_library left with `assets` by an older version, has the `assets`
-	// gazelle generated removed through gazelle's own merge, which honours `# keep`. Whatever
-	// the merge can't remove, or files that pinned `srcs` can't take, are an error rather than
-	// a rule Bazel rejects. Mapped kinds may accept `assets` and are left alone.
+	// js_library has no `assets` attribute and doesn't merge one, so a ts_project (of any mapped
+	// kind) becoming a js_library, or a plain js_library with `assets`, has the `assets` gazelle
+	// generated removed through gazelle's own merge, which honours `# keep`. What the merge can't
+	// remove, and current asset files that pinned `srcs` can't take, are an error rather than a
+	// rule Bazel rejects or files silently dropped. A js_library mapped to another kind may accept
+	// `assets`, so it is left alone.
 	if ruleKind == JsLibraryKind && existing != nil && existing.Attr("assets") != nil &&
-		(existing.Kind() == TsProjectKind || existing.Kind() == JsLibraryKind) {
-		if srcsArePinned(existing) {
-			return nil, fmt.Errorf(
-				"target %q in %q has no transpiled sources and becomes a %s, which has no \"assets\" "+
-					"attribute, and its pinned \"srcs\" can't take its \"assets\"; move them into \"srcs\" or remove them",
-				targetName, "//"+args.Rel, JsLibraryKind,
-			)
-		}
-		if _, isList := existing.Attr("assets").(*bzl.ListExpr); isList {
+		(isKind(args.Config, existing, TsProjectKind) || existing.Kind() == JsLibraryKind) {
+		var dropped []string
+		if list, isList := existing.Attr("assets").(*bzl.ListExpr); isList {
+			for _, e := range list.List {
+				if str, ok := e.(*bzl.StringExpr); ok && !rule.ShouldKeep(e) {
+					dropped = append(dropped, str.Value)
+				}
+			}
 			rule.MergeRules(rule.NewRule(JsLibraryKind, targetName), existing, map[string]bool{"assets": true}, args.File.Path)
 		}
 		if existing.Attr("assets") != nil {
 			return nil, fmt.Errorf(
-				"target %q in %q has no transpiled sources and becomes a %s, which has no \"assets\" "+
+				"target %q in %q has no transpiled sources and resolves to a %s, which has no \"assets\" "+
 					"attribute, and gazelle can't remove its \"assets\" because they are kept or not a plain list; "+
 					"move them into \"srcs\" marked # keep, or remove them",
 				targetName, "//"+args.Rel, JsLibraryKind,
 			)
+		}
+		if srcsArePinned(existing) {
+			var unplaced []string
+			for _, f := range dropped {
+				if info.sources.Contains(f) && !slices.Contains(sourceFiles, f) {
+					unplaced = append(unplaced, f)
+				}
+			}
+			if len(unplaced) > 0 {
+				return nil, fmt.Errorf(
+					"target %q in %q has no transpiled sources and resolves to a %s, which has no \"assets\" "+
+						"attribute, and its pinned \"srcs\" don't list its assets %s; add them to \"srcs\" or remove them",
+					targetName, "//"+args.Rel, JsLibraryKind, strings.Join(unplaced, ", "),
+				)
+			}
 		}
 	}
 
