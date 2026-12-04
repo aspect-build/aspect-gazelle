@@ -3,22 +3,17 @@ package treesitter
 import (
 	"fmt"
 
-	common "github.com/aspect-build/aspect-gazelle/common"
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/tree-sitter/go-tree-sitter"
 )
 
-// Basic wrapper around sitter.Query to cache tree-sitter cgo calls.
+// A compiled tree-sitter query with its capture names cached, so mapping a
+// match's captures to names needs no cgo calls.
+//
+// The binding evaluates the standard text predicates (#eq?, #match?,
+// #any-of? and their negated and any- forms) as it yields each match.
 type sitterQuery struct {
-	q *sitter.Query
-
-	// Pre-computed and cached query data
-	stringValues      []string
-	captureNames      []string
-	predicatePatterns [][][]sitter.QueryPredicateStep
-
-	// Pre-parsed match?/not-match? predicate expressions, indexed by the
-	// predicate string value id. Nil for string values that are not matchers.
-	matchers []common.BytesMatcher
+	q            *sitter.Query
+	captureNames []string
 }
 
 var _ TreeQuery = (*sitterQuery)(nil)
@@ -26,65 +21,37 @@ var _ TreeQuery = (*sitterQuery)(nil)
 func (q *sitterQuery) sealedQuery() {}
 
 func newSitterQuery(lang *sitter.Language, query string) (*sitterQuery, error) {
-	q, err := sitter.NewQuery([]byte(query), lang)
-	if err != nil {
-		return nil, err
-	}
-
-	captureNames := make([]string, q.CaptureCount())
-	for i := uint32(0); i < q.CaptureCount(); i++ {
-		captureNames[i] = q.CaptureNameForId(i)
-	}
-
-	stringValues := make([]string, q.StringCount())
-	for i := uint32(0); i < q.StringCount(); i++ {
-		stringValues[i] = q.StringValueForId(i)
-	}
-
-	predicatePatterns := make([][][]sitter.QueryPredicateStep, q.PatternCount())
-	matchers := make([]common.BytesMatcher, q.StringCount())
-	for i := uint32(0); i < q.PatternCount(); i++ {
-		predicatePatterns[i] = q.PredicatesForPattern(i)
-
-		// Parse match? predicate expressions so an invalid expression fails
-		// here instead of when the query is run against a match.
-		for _, steps := range predicatePatterns[i] {
-			switch stringValues[steps[0].ValueId] {
-			case "match?", "not-match?":
-				exprId := steps[2].ValueId
-				m, err := common.ParseMatcher(stringValues[exprId])
-				if err != nil {
-					return nil, fmt.Errorf("invalid %s predicate expression %q: %w", stringValues[steps[0].ValueId], stringValues[exprId], err)
-				}
-				matchers[exprId] = m
-			}
-		}
+	q, qerr := sitter.NewQuery(lang, query)
+	if qerr != nil {
+		return nil, queryCompileError(qerr)
 	}
 
 	return &sitterQuery{
-		q:                 q,
-		stringValues:      stringValues,
-		captureNames:      captureNames,
-		predicatePatterns: predicatePatterns,
-		matchers:          matchers,
+		q:            q,
+		captureNames: q.CaptureNames(),
 	}, nil
 }
 
-// Cached query data accessors mirroring the tree-sitter Query signatures.
-
-func (q *sitterQuery) StringValueForId(id uint32) string {
-	return q.stringValues[id]
-}
-
-func (q *sitterQuery) CaptureNameForId(id uint32) string {
-	return q.captureNames[id]
-}
-
-func (q *sitterQuery) PredicatesForPattern(patternIndex uint32) [][]sitter.QueryPredicateStep {
-	return q.predicatePatterns[patternIndex]
-}
-
-// The pre-parsed matcher for a match? predicate expression string value id.
-func (q *sitterQuery) MatcherForId(id uint32) common.BytesMatcher {
-	return q.matchers[id]
+// queryCompileError renders a query compile error as
+// "invalid <kind> ['<name>'] at line <row> column <col>", with rows counted
+// from 1 and columns from 0, followed by the offending line and a caret for
+// errors that point at a position rather than a name.
+func queryCompileError(e *sitter.QueryError) error {
+	line, col := e.Row+1, e.Column
+	switch e.Kind {
+	case sitter.QueryErrorNodeType:
+		return fmt.Errorf("invalid node type '%s' at line %d column %d", e.Message, line, col)
+	case sitter.QueryErrorField:
+		return fmt.Errorf("invalid field '%s' at line %d column %d", e.Message, line, col)
+	case sitter.QueryErrorCapture:
+		return fmt.Errorf("invalid capture '%s' at line %d column %d", e.Message, line, col)
+	case sitter.QueryErrorSyntax:
+		return fmt.Errorf("invalid syntax at line %d column %d\n%s", line, col, e.Message)
+	case sitter.QueryErrorStructure:
+		return fmt.Errorf("invalid structure at line %d column %d\n%s", line, col, e.Message)
+	case sitter.QueryErrorPredicate:
+		return fmt.Errorf("invalid predicate at line %d: %s", line, e.Message)
+	default:
+		return fmt.Errorf("invalid query: %s", e.Message)
+	}
 }

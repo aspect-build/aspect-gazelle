@@ -9,7 +9,7 @@ import (
 
 	BazelLog "github.com/aspect-build/aspect-gazelle/common/logger"
 
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/tree-sitter/go-tree-sitter"
 )
 
 var ErrorsQuery = `(ERROR) @error`
@@ -41,22 +41,11 @@ func (tree *treeAst) Query(query TreeQuery) iter.Seq[ASTQueryResult] {
 		// TreeQuery is sealed; *sitterQuery is the only implementation.
 		q := query.(*sitterQuery)
 
-		// Execute the query.
 		qc := sitter.NewQueryCursor()
 		defer qc.Close()
-		qc.Exec(q.q, tree.sitterTree.RootNode())
+		matches := qc.Matches(q.q, tree.sitterTree.RootNode(), tree.sourceCode)
 
-		for {
-			m, ok := qc.NextMatch()
-			if !ok {
-				break
-			}
-
-			// Filter the capture results
-			if !matchesAllPredicates(q, m, qc, tree.sourceCode) {
-				continue
-			}
-
+		for m := matches.Next(); m != nil; m = matches.Next() {
 			if !yield(tree.mapQueryMatchCaptures(m, q)) {
 				break
 			}
@@ -67,8 +56,7 @@ func (tree *treeAst) Query(query TreeQuery) iter.Seq[ASTQueryResult] {
 func (tree *treeAst) mapQueryMatchCaptures(m *sitter.QueryMatch, q *sitterQuery) ASTQueryResult {
 	captures := make(map[string]string, len(m.Captures))
 	for _, c := range m.Captures {
-		name := q.CaptureNameForId(c.Index)
-		captures[name] = c.Node.Content(tree.sourceCode)
+		captures[q.captureNames[c.Index]] = c.Node.Utf8Text(tree.sourceCode)
 	}
 
 	return captures
@@ -91,21 +79,11 @@ func (tree *treeAst) QueryErrors() []error {
 
 	qc := sitter.NewQueryCursor()
 	defer qc.Close()
-	qc.Exec(q.q, node)
+	matches := qc.Matches(q.q, node, tree.sourceCode)
 
-	for {
-		m, ok := qc.NextMatch()
-		if !ok {
-			break
-		}
-
-		// Apply predicates to filter results.
-		if !matchesAllPredicates(q, m, qc, tree.sourceCode) {
-			continue
-		}
-
+	for m := matches.Next(); m != nil; m = matches.Next() {
 		for _, c := range m.Captures {
-			at := c.Node.StartPoint()
+			at := c.Node.StartPosition()
 			errors = append(errors, queryErrorAt(tree.sourceCode, at.Row, at.Column, c.Node.StartByte()))
 		}
 	}
@@ -114,8 +92,8 @@ func (tree *treeAst) QueryErrors() []error {
 }
 
 // queryErrorAt renders the error's source line with a caret at the error
-// position, from plain position data — no AST navigation.
-func queryErrorAt(source []byte, row, col, startByte uint32) error {
+// position, from plain position data rather than AST navigation.
+func queryErrorAt(source []byte, row, col, startByte uint) error {
 	// col is the byte offset within the line.
 	lineStart := int(startByte - col)
 	lineEnd := len(source)

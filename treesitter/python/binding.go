@@ -1,19 +1,18 @@
 package python
 
-//typedef struct TSLanguage TSLanguage;
-//TSLanguage *tree_sitter_python();
-import "C"
 import (
 	"unsafe"
 
-	// Linked only for its C grammar symbols (tree_sitter_python). A standalone
-	// @tree-sitter-python archive would duplicate parser.c/scanner.c symbols in
-	// binaries that also link go-tree-sitter's python package (see BUILD note).
-	_ "github.com/smacker/go-tree-sitter/python"
+	tree_sitter_python "github.com/tree-sitter/tree-sitter-python/bindings/go"
 )
 
 // LanguagePtr returns the raw tree-sitter grammar (`const TSLanguage *`),
 // for use with a parsing backend such as common/treesitter NewLanguage().
+//
+// The grammar comes from the github.com/tree-sitter/tree-sitter-python Go
+// module rather than a standalone source archive, so a binary that also links
+// that module elsewhere (such as the rules_python Gazelle plugin) holds one
+// copy of its C symbols.
 func LanguagePtr() unsafe.Pointer {
-	return unsafe.Pointer(C.tree_sitter_python())
+	return tree_sitter_python.Language()
 }

@@ -1,14 +1,15 @@
 diff --git a/MODULE.bazel b/MODULE.bazel
-index 407be533..b6eed23c 100644
+index 407be53..b62dbe2 100644
 --- a/MODULE.bazel
 +++ b/MODULE.bazel
-@@ -23,29 +23,12 @@ use_repo(
+@@ -23,29 +23,13 @@ use_repo(
      "com_github_bmatcuk_doublestar_v4",
      "com_github_emirpasic_gods",
      "com_github_ghodss_yaml",
 -    "com_github_mattn_go_pointer",
 +    "com_github_smacker_go_tree_sitter",
      "com_github_stretchr_testify",
++    "com_github_tree_sitter_tree_sitter_python",
      "in_gopkg_yaml_v2",
      "org_golang_x_sync",
  )
@@ -34,21 +35,20 @@ index 407be533..b6eed23c 100644
  use_repo(
      python_stdlib_list,
 diff --git a/go.mod b/go.mod
-index cdf28f26..9ad49515 100644
+index cdf28f2..3123216 100644
 --- a/go.mod
 +++ b/go.mod
-@@ -11,9 +11,8 @@ require (
+@@ -11,8 +11,8 @@ require (
  	github.com/bmatcuk/doublestar/v4 v4.9.1
  	github.com/emirpasic/gods v1.18.1
  	github.com/ghodss/yaml v1.0.0
 +	github.com/smacker/go-tree-sitter v0.0.0-20240827094217-dd81d9e9be82
  	github.com/stretchr/testify v1.9.0
 -	github.com/tree-sitter/go-tree-sitter v0.24.1-0.20251112183152-c9492002f76e
--	github.com/tree-sitter/tree-sitter-python v0.25.0
+ 	github.com/tree-sitter/tree-sitter-python v0.25.0
  	golang.org/x/sync v0.11.0
  	gopkg.in/yaml.v2 v2.4.0
- )
-@@ -21,7 +20,6 @@ require (
+@@ -21,7 +21,6 @@ require (
  require (
  	github.com/davecgh/go-spew v1.1.1 // indirect
  	github.com/google/go-cmp v0.6.0 // indirect
@@ -57,15 +57,11 @@ index cdf28f26..9ad49515 100644
  	golang.org/x/mod v0.23.0 // indirect
  	golang.org/x/sys v0.30.0 // indirect
 diff --git a/go.sum b/go.sum
-index 1b141b66..d5fc2b1a 100644
+index 1b141b6..53516ec 100644
 --- a/go.sum
 +++ b/go.sum
-@@ -14,16 +14,12 @@ github.com/ghodss/yaml v1.0.0 h1:wQHKEahhL6wmXdzwWG11gIVCkOv05bNOh+Rxn0yngAk=
- github.com/ghodss/yaml v1.0.0/go.mod h1:4dBDuWmgqj2HViK6kFavaiC9ZROes6MMH2rRYeMEF04=
- github.com/google/go-cmp v0.6.0 h1:ofyhxvXcZhMsU5ulbFiLKl/XBFqE1GSq7atu8tAmTRI=
- github.com/google/go-cmp v0.6.0/go.mod h1:17dUlkBOakJ0+DkrSSNjCkIjxS6bF9zb3elmeNGIjoY=
--github.com/mattn/go-pointer v0.0.1 h1:n+XhsuGeVO6MEAp7xyEukFINEa+Quek5psIR/ylA6o0=
--github.com/mattn/go-pointer v0.0.1/go.mod h1:2zXcozF6qYGgmsG+SeTZz3oAbFLdD3OWqnUbNvJZAlc=
+@@ -18,10 +18,12 @@ github.com/mattn/go-pointer v0.0.1 h1:n+XhsuGeVO6MEAp7xyEukFINEa+Quek5psIR/ylA6o
+ github.com/mattn/go-pointer v0.0.1/go.mod h1:2zXcozF6qYGgmsG+SeTZz3oAbFLdD3OWqnUbNvJZAlc=
  github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
  github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 +github.com/smacker/go-tree-sitter v0.0.0-20240827094217-dd81d9e9be82 h1:6C8qej6f1bStuePVkLSFxoU22XBS165D3klxlzRg8F4=
@@ -74,13 +70,13 @@ index 1b141b66..d5fc2b1a 100644
  github.com/stretchr/testify v1.9.0/go.mod h1:r2ic/lqez/lEtzL7wO/rwa5dbSLXVDPFyf8C91i36aY=
 -github.com/tree-sitter/go-tree-sitter v0.24.1-0.20251112183152-c9492002f76e h1:B9WMBx89/TkqtmwfP+7OhREoGB6RdgmGk9ErlbiTOFI=
 -github.com/tree-sitter/go-tree-sitter v0.24.1-0.20251112183152-c9492002f76e/go.mod h1:r77ig7BikoZhHrrsjAnv8RqGti5rtSyvDHPzgTPsUuU=
--github.com/tree-sitter/tree-sitter-python v0.25.0 h1:O6XD9v8U1LOcRc3cNj9nM7XufrtEBezE6VrpRrHZDf0=
--github.com/tree-sitter/tree-sitter-python v0.25.0/go.mod h1:cpdthSy/Yoa28aJFBscFHlGiU+cnSiSh1kuDVtI8YeM=
++github.com/tree-sitter/go-tree-sitter v0.24.0 h1:kRZb6aBNfcI/u0Qh8XEt3zjNVnmxTisDBN+kXK0xRYQ=
++github.com/tree-sitter/go-tree-sitter v0.24.0/go.mod h1:x681iFVoLMEwOSIHA1chaLkXlroXEN7WY+VHGFaoDbk=
+ github.com/tree-sitter/tree-sitter-python v0.25.0 h1:O6XD9v8U1LOcRc3cNj9nM7XufrtEBezE6VrpRrHZDf0=
+ github.com/tree-sitter/tree-sitter-python v0.25.0/go.mod h1:cpdthSy/Yoa28aJFBscFHlGiU+cnSiSh1kuDVtI8YeM=
  golang.org/x/mod v0.23.0 h1:Zb7khfcRGKk+kqfxFaP5tZqCnDZMjC5VtUBs87Hr6QM=
- golang.org/x/mod v0.23.0/go.mod h1:6SkKJ3Xj0I0BrPOZoBy3bdMptDDU9oJrpohJ3eWZ1fY=
- golang.org/x/sync v0.11.0 h1:GGz8+XQP4FvTTrjZPzNKTMFtSXH80RAzG+5ghFPgK9w=
 diff --git a/python/BUILD.bazel b/python/BUILD.bazel
-index d395f7c6..5dda02bc 100644
+index d395f7c..4646e5b 100644
 --- a/python/BUILD.bazel
 +++ b/python/BUILD.bazel
 @@ -38,8 +38,8 @@ go_library(
@@ -90,25 +86,23 @@ index d395f7c6..5dda02bc 100644
 -        "@com_github_tree_sitter_go_tree_sitter//:go-tree-sitter",
 -        "@com_github_tree_sitter_tree_sitter_python//:go_default_library",
 +        "@com_github_smacker_go_tree_sitter//:go_default_library",
-+        "@com_github_smacker_go_tree_sitter//python:go_default_library",
++        "@com_github_tree_sitter_tree_sitter_python//bindings/go",
          "@org_golang_x_sync//errgroup",
      ],
  )
 diff --git a/python/file_parser.go b/python/file_parser.go
-index 7bc3838c..e129337e 100644
+index 7bc3838..117b549 100644
 --- a/python/file_parser.go
 +++ b/python/file_parser.go
-@@ -22,8 +22,8 @@ import (
+@@ -22,7 +22,7 @@ import (
  	"path/filepath"
  	"strings"
  
 -	sitter "github.com/tree-sitter/go-tree-sitter"
--	tree_sitter_python "github.com/tree-sitter/tree-sitter-python/bindings/go"
 +	sitter "github.com/smacker/go-tree-sitter"
-+	"github.com/smacker/go-tree-sitter/python"
+ 	tree_sitter_python "github.com/tree-sitter/tree-sitter-python/bindings/go"
  )
  
- const (
 @@ -47,35 +47,31 @@ type ParserOutput struct {
  }
  
@@ -141,7 +135,7 @@ index 7bc3838c..e129337e 100644
 -	if err := parser.SetLanguage(sitter.NewLanguage(tree_sitter_python.Language())); err != nil {
 -		return nil, err
 -	}
-+	parser.SetLanguage(python.GetLanguage())
++	parser.SetLanguage(sitter.NewLanguage(tree_sitter_python.Language()))
  
 -	tree := parser.ParseCtx(context.Background(), code, nil)
 -	if tree == nil {
@@ -340,46 +334,3 @@ index 7bc3838c..e129337e 100644
  
  	p.output.HasMain = p.parseMain(ctx, rootNode)
  
-diff --git a/python/file_parser_test.go b/python/file_parser_test.go
-index 81c5b994..0a6fd1b4 100644
---- a/python/file_parser_test.go
-+++ b/python/file_parser_test.go
-@@ -383,38 +383,3 @@ from foo\
- 		assert.ElementsMatch(t, expected, output.Modules)
- 	})
- }
--
--func TestParsePEP758UnparenthesizedExcept(t *testing.T) {
--	t.Parallel()
--	code := []byte(`import os
--
--try:
--    pass
--except ValueError, OSError, OverflowError:
--    import sys
--
--if __name__ == "__main__":
--    pass
--`)
--	rootNode, err := ParseCode(code, "pep758.py")
--	assert.NoError(t, err)
--	assert.False(t, rootNode.HasError(), "expected PEP 758 except clause to parse without error")
--
--	p := NewFileParser()
--	p.SetCodeAndFile(code, "", "pep758.py")
--	output, err := p.Parse(context.Background())
--	assert.NoError(t, err)
--	assert.True(t, output.HasMain)
--	assert.Equal(t, []Module{
--		{
--			Name:       "os",
--			LineNumber: 1,
--			Filepath:   "pep758.py",
--		},
--		{
--			Name:       "sys",
--			LineNumber: 6,
--			Filepath:   "pep758.py",
--		},
--	}, output.Modules)
--}

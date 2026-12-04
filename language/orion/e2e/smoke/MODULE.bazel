@@ -30,10 +30,19 @@ go_sdk.from_file(
 )
 use_repo(go_sdk, "go_sdk")
 
-# The ABI 15 runtime patch every consumer must apply in its root module.
+# The Go module overrides every consumer must apply in its root module.
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
 go_deps.module_override(
     patch_strip = 1,
     patches = ["@aspect_go_treesitter_grammars//patches:go-tree-sitter-abi15.patch"],
     path = "github.com/smacker/go-tree-sitter",
+)
+go_deps.gazelle_override(
+    build_file_generation = "off",
+    path = "github.com/tree-sitter/tree-sitter-python",
+)
+go_deps.module_override(
+    patch_strip = 1,
+    patches = ["@aspect_go_treesitter_grammars//patches:tree-sitter-python-build.patch"],
+    path = "github.com/tree-sitter/tree-sitter-python",
 )

@@ -40,6 +40,24 @@ single_version_override(
 # tools/rust.bazelrc.
 bazel_dep(name = "llvm", version = "0.8.18")
 
+# Go module overrides only apply in the root module, so this mirrors the runner's:
+# the ABI 15 tree-sitter runtime and the build files for the python grammar.
+go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
+go_deps.module_override(
+    patch_strip = 1,
+    patches = ["@aspect_go_treesitter_grammars//patches:go-tree-sitter-abi15.patch"],
+    path = "github.com/smacker/go-tree-sitter",
+)
+go_deps.gazelle_override(
+    build_file_generation = "off",
+    path = "github.com/tree-sitter/tree-sitter-python",
+)
+go_deps.module_override(
+    patch_strip = 1,
+    patches = ["@aspect_go_treesitter_grammars//patches:tree-sitter-python-build.patch"],
+    path = "github.com/tree-sitter/tree-sitter-python",
+)
+
 # aspect_go_treesitter_grammars is a transitive bazel_dep via aspect_gazelle_runner.
 # It isn't published to BCR yet, so wire up the local path.
 bazel_dep(name = "aspect_go_treesitter_grammars", version = "0.0.0")
