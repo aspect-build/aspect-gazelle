@@ -17,7 +17,6 @@
 package treesitter
 
 import (
-	"context"
 	"fmt"
 	"iter"
 	"path"
@@ -25,7 +24,7 @@ import (
 	"unsafe"
 
 	BazelLog "github.com/aspect-build/aspect-gazelle/common/logger"
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/tree-sitter/go-tree-sitter"
 )
 
 // Background tree deletion channel. Trees are sent here from Close() and
@@ -130,7 +129,7 @@ func (tree *treeAst) Close() {
 }
 
 func (tree *treeAst) String() string {
-	return fmt.Sprintf("treeAst{\n lang: %q,\n filePath: %q,\n AST:\n  %v\n}", tree.lang.Grammar(), tree.filePath, tree.sitterTree.RootNode().String())
+	return fmt.Sprintf("treeAst{\n lang: %q,\n filePath: %q,\n AST:\n  %v\n}", tree.lang.Grammar(), tree.filePath, tree.sitterTree.RootNode().ToSexp())
 }
 
 func PathToLanguage(p string) LanguageGrammar {
@@ -200,15 +199,15 @@ func lookupPathLanguage(p string) (LanguageGrammar, bool) {
 }
 
 func ParseSourceCode(lang Language, filePath string, sourceCode []byte) (AST, error) {
-	ctx := context.Background()
-
 	parser := sitter.NewParser()
 	defer parser.Close()
-	parser.SetLanguage(lang.sitterLang())
+	if err := parser.SetLanguage(lang.sitterLang()); err != nil {
+		return nil, fmt.Errorf("%s grammar: %w", lang.Grammar(), err)
+	}
 
-	tree, err := parser.ParseCtx(ctx, nil, sourceCode)
-	if err != nil {
-		return nil, err
+	tree := parser.Parse(sourceCode, nil)
+	if tree == nil {
+		return nil, fmt.Errorf("failed to parse %q", filePath)
 	}
 
 	return &treeAst{lang: lang, filePath: filePath, sourceCode: sourceCode, sitterTree: tree}, nil

@@ -404,8 +404,43 @@ func TestGetQuery_unknownNodeErrorCompatibility(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected query error")
 	}
-	want := "invalid node type 'import_' at line 1 column 0"
+	want := "invalid node type 'import_' at line 1 column 1"
 	if err.Error() != want {
 		t.Fatalf("got %q, want %q", err.Error(), want)
+	}
+}
+
+func TestAnyOfPredicate(t *testing.T) {
+	ast := mustParseGo(t, goFunctions)
+
+	q := mustQuery(t, `((function_declaration name: (identifier) @name) (#any-of? @name "Foo" "baz"))`)
+	if got, want := collectCaptures(ast, q, "name"), []string{"Foo", "baz"}; !slices.Equal(got, want) {
+		t.Errorf("any-of?: got %v, want %v", got, want)
+	}
+
+	q = mustQuery(t, `((function_declaration name: (identifier) @name) (#not-any-of? @name "Foo" "baz"))`)
+	if got, want := collectCaptures(ast, q, "name"), []string{"Bar"}; !slices.Equal(got, want) {
+		t.Errorf("not-any-of?: got %v, want %v", got, want)
+	}
+}
+
+func TestGetQuery_compileErrors(t *testing.T) {
+	tests := []struct {
+		query string
+		want  string
+	}{
+		{"(function_declaration\n  nam: (identifier) @name)", "invalid field 'nam' at line 2 column 2"},
+		{`((identifier) @name (#match? @name "("))`, "invalid predicate at line 1: Invalid regex: '('"},
+		{"(function_declaration))", "invalid syntax at line 1 column 22\n(function_declaration))\n                      ^"},
+	}
+	for _, tc := range tests {
+		_, err := treesitter.GetQuery(goLang, tc.query)
+		if err == nil {
+			t.Errorf("GetQuery(%q): expected an error", tc.query)
+			continue
+		}
+		if err.Error() != tc.want {
+			t.Errorf("GetQuery(%q):\n got %q\nwant %q", tc.query, err.Error(), tc.want)
+		}
 	}
 }

@@ -21,6 +21,7 @@ import (
 	"encoding/gob"
 	"fmt"
 	"iter"
+	"maps"
 	"os"
 	"path"
 	"slices"
@@ -40,6 +41,7 @@ import (
 	"github.com/bazelbuild/bazel-gazelle/language"
 	"github.com/bazelbuild/bazel-gazelle/resolve"
 	"github.com/bazelbuild/bazel-gazelle/rule"
+	"github.com/bazelbuild/bazel-gazelle/walk"
 	bzl "github.com/bazelbuild/buildtools/build"
 	"github.com/emirpasic/gods/v2/sets/treeset"
 )
@@ -128,6 +130,14 @@ func (ts *typeScriptLang) tsPackageInfoToRelsToIndex(cfg *JsGazelleConfig, args 
 
 	for it := info.imports.Iterator(); it.Next(); {
 		impt := it.Value()
+
+		// A nearest import is a path relative to each directory its walk tries.
+		if impt.Nearest {
+			for rel := range ancestorRels(cfg.rel) {
+				i = append(i, joinPkg(rel, impt.Imp))
+			}
+			continue
+		}
 
 		// Might be a direct import of a file or dir
 		i = append(i, impt.Imp)
@@ -240,11 +250,11 @@ func (ts *typeScriptLang) addSourceRules(cfg *JsGazelleConfig, args language.Gen
 	dataFiles := make([]string, 0, 5)
 
 	// Util for adding a file to a source group, an asset group or the data files.
+	// Build files describe the package to Bazel rather than being part of its content,
+	// so no source or asset glob collects them, however broad.
 	processPotentialSourceFile := func(groups map[string]map[string]struct{}, file string) {
-		fileExt := path.Ext(file)
-		if isSourceFileExt(fileExt) || isDataFileExt(fileExt) {
+		if !args.Config.IsValidBuildFileName(file) {
 			if target := classifyFile(file); target != nil {
-				// Source files belonging to a target group.
 				if BazelLog.IsTraceEnabled() {
 					BazelLog.Tracef("add '%s' src '%s/%s'", target.name, args.Rel, file)
 				}
@@ -257,22 +267,22 @@ func (ts *typeScriptLang) addSourceRules(cfg *JsGazelleConfig, args language.Gen
 				g[file] = struct{}{}
 				return
 			}
-		}
 
-		// Files not collected as a source may be collected as an asset
-		// of a target group via custom asset globs.
-		if target := classifyAsset(file); target != nil {
-			if BazelLog.IsTraceEnabled() {
-				BazelLog.Tracef("add '%s' asset '%s/%s'", target.name, args.Rel, file)
-			}
+			// Files not collected as a source may be collected as an asset
+			// of a target group via custom asset globs.
+			if target := classifyAsset(file); target != nil {
+				if BazelLog.IsTraceEnabled() {
+					BazelLog.Tracef("add '%s' asset '%s/%s'", target.name, args.Rel, file)
+				}
 
-			g, hasGroup := assetFileGroups[target.name]
-			if !hasGroup {
-				g = make(map[string]struct{}, 10)
-				assetFileGroups[target.name] = g
+				g, hasGroup := assetFileGroups[target.name]
+				if !hasGroup {
+					g = make(map[string]struct{}, 10)
+					assetFileGroups[target.name] = g
+				}
+				g[file] = struct{}{}
+				return
 			}
-			g[file] = struct{}{}
-			return
 		}
 
 		// Not collected by any target group, but may still be considered "data"
@@ -444,28 +454,20 @@ func (ts *typeScriptLang) addPackageRule(cfg *JsGazelleConfig, args language.Gen
 				continue
 			}
 
-			npmPackageInfo.imports.Add(ImportStatement{
-				ImportSpec: resolve.ImportSpec{
-					Lang: LanguageName,
-					Imp:  path.Join(args.Rel, impt),
-				},
-				ImportPath: impt,
-				SourcePath: packageJsonPath,
-
-				// Set as optional while package.json imports are experimental
-				Optional: true,
-			})
+			npmPackageInfo.addFileImport(args.Rel, impt)
 		}
 	}
 
 	ts.addPackageJsonFiles(cfg, args, packageJsonPath, packageJsonFiles, dataFiles, npmPackageInfo)
 
-	// Add the package.json if not in the src
-	// BUG: if it was removed from 'dataFiles' and put in a target that the package does not depend on (such as a test ts_project())
-	// TODO: why not always add it?
-	// TODO: declare import on it instead if it's in another rule?
-	if packageIdx := slices.Index(dataFiles, NpmPackageFilename); packageIdx != -1 {
+	// An npm package is not publishable without its package.json, so the package target must always
+	// carry it. Add it as a source when this rule owns the file, otherwise depend on whichever rule
+	// does own it, such as one declared by a 'js_files' directive. A testonly owner (a test group)
+	// fails Bazel analysis, since the package target is not testonly.
+	if slices.Contains(dataFiles, NpmPackageFilename) {
 		npmPackageInfo.sources.Add(NpmPackageFilename)
+	} else {
+		npmPackageInfo.addFileImport(args.Rel, NpmPackageFilename)
 	}
 
 	packageTargetName := cfg.RenderNpmPackageTargetName(packageName)
@@ -488,6 +490,23 @@ func (ts *typeScriptLang) addPackageRule(cfg *JsGazelleConfig, args language.Gen
 	BazelLog.Infof("add rule '%s' '%s:%s'", cfg.packageTargetKind, args.Rel, packageTargetName)
 }
 
+// addFileImport declares an import on file, relative to the package directory rel, for a file the
+// package target references through its package.json but which is not a local data file: an
+// entry such as 'main' or 'exports', a 'files' entry, or the package.json itself. The import is
+// resolved to whichever rule owns the file. It is optional because package.json references are
+// experimental, and a referenced file may not exist anywhere, in which case npm does not publish it.
+func (p *TsPackageInfo) addFileImport(rel, file string) {
+	p.imports.Add(ImportStatement{
+		ImportSpec: resolve.ImportSpec{
+			Lang: LanguageName,
+			Imp:  path.Join(rel, file),
+		},
+		ImportPath: file,
+		SourcePath: path.Join(rel, NpmPackageFilename),
+		Optional:   true,
+	})
+}
+
 // addPackageJsonFiles ensures files published via the package.json 'files'
 // patterns are included in the package target. Matching data files are added
 // as sources; exact paths that are not local data files (generated files,
@@ -496,20 +515,6 @@ func (ts *typeScriptLang) addPackageRule(cfg *JsGazelleConfig, args language.Gen
 func (ts *typeScriptLang) addPackageJsonFiles(cfg *JsGazelleConfig, args language.GenerateArgs, packageJsonPath string, patterns, dataFiles []string, npmPackageInfo *TsPackageInfo) {
 	if len(patterns) == 0 {
 		return
-	}
-
-	addFileImport := func(file string) {
-		npmPackageInfo.imports.Add(ImportStatement{
-			ImportSpec: resolve.ImportSpec{
-				Lang: LanguageName,
-				Imp:  path.Join(args.Rel, file),
-			},
-			ImportPath: file,
-			SourcePath: packageJsonPath,
-
-			// The file may not exist anywhere, npm simply does not publish it.
-			Optional: true,
-		})
 	}
 
 	// Patterns are treated as a set (match an include and no exclude), not npm's
@@ -539,7 +544,7 @@ func (ts *typeScriptLang) addPackageJsonFiles(cfg *JsGazelleConfig, args languag
 		// An exact path that is not a local data file may still exist elsewhere
 		// such as a generated file or a file owned by a subdirectory target.
 		if !strings.ContainsAny(pattern, "*?[{") && !isDataFile {
-			addFileImport(pattern)
+			npmPackageInfo.addFileImport(args.Rel, pattern)
 		} else {
 			includes = append(includes, pattern)
 		}
@@ -564,7 +569,7 @@ func (ts *typeScriptLang) addPackageJsonFiles(cfg *JsGazelleConfig, args languag
 	// Generated files resolve to the generating target's output.
 	for _, file := range args.GenFiles {
 		if filesMatch(file) && !cfg.IsImportIgnored(file) {
-			addFileImport(file)
+			npmPackageInfo.addFileImport(args.Rel, file)
 		}
 	}
 }
@@ -603,51 +608,293 @@ func (ts *typeScriptLang) getPackageJson(c *config.Config, rel string) (*node.Pa
 // Unlike a pnpm project this honors any package.json, including nested and
 // non-workspace ones, matching the node module resolution algorithm.
 func (ts *typeScriptLang) packageScopeDir(rel string) (string, bool) {
-	for {
-		if _, found := ts.packageJsonDirs[rel]; found {
-			return rel, true
+	for dir := range ancestorRels(rel) {
+		if _, found := ts.packageJsonDirs[dir]; found {
+			return dir, true
 		}
-		if rel == "" {
-			return "", false
-		}
-		base, _ := path.Split(rel)
-		rel = strings.TrimSuffix(base, "/")
 	}
+
+	return "", false
 }
 
-// collectTsConfigPackageJsonDeps returns label deps for the package.json files
-// tsc consults: every package.json in this Bazel package, plus the closest
-// ancestor's if args.Rel itself has none (tsc stops at the first package.json
-// walking up). hasLocal reports whether any package.json is in this package.
-func (ts *typeScriptLang) collectTsConfigPackageJsonDeps(args language.GenerateArgs) (deps []*label.Label, hasLocal bool) {
-	hasBaseLocal := false
+// collectTsConfigPackageJsonDeps returns label deps for every package.json file
+// in this Bazel package, and whether one sits at args.Rel itself, which is the
+// one tsc finds for args.Rel's own files (tsc stops at the first package.json
+// walking up).
+func (ts *typeScriptLang) collectTsConfigPackageJsonDeps(args language.GenerateArgs) (deps []*label.Label, hasBaseLocal bool) {
 	for _, f := range args.RegularFiles {
 		if path.Base(f) == NpmPackageFilename {
 			l := label.New(args.Config.RepoName, args.Rel, f)
 			deps = append(deps, &l)
-			hasLocal = true
 			hasBaseLocal = hasBaseLocal || f == NpmPackageFilename
 		}
 	}
-	// args.Rel's own files resolve to the nearest package.json at or above it;
-	// when args.Rel has none locally that is an ancestor outside this package,
-	// which the loop above does not see.
-	if !hasBaseLocal {
-		if ancestor, ok := ts.packageScopeDir(args.Rel); ok {
-			l := label.New(args.Config.RepoName, ancestor, NpmPackageFilename)
-			deps = append(deps, &l)
+	return deps, hasBaseLocal
+}
+
+// relDir is path.Dir with "" rather than "." for a file at the top.
+func relDir(p string) string {
+	if d := path.Dir(p); d != "." {
+		return d
+	}
+	return ""
+}
+
+// packageJsonTargetName names the js_library for the package.json in
+// dir, relative to its Bazel package ("" for the package's own directory).
+func packageJsonTargetName(dir string) string {
+	if dir == "" {
+		return "package_json"
+	}
+	return strings.ReplaceAll(dir, "/", "_") + "_package_json"
+}
+
+// addPackageJsonLibraries emits a js_library for each package.json in this
+// Bazel package that a descendant Bazel package needs, and removes ones that
+// are no longer needed. A ts_config may only copy source files of its own
+// package into the output tree; a descendant depends on this library, whose
+// file is already there, instead.
+func (ts *typeScriptLang) addPackageJsonLibraries(cfg *JsGazelleConfig, args language.GenerateArgs, result *language.GenerateResult) {
+	// Without the directive a rule of this shape is hand-written, not stale,
+	// and must survive.
+	if !cfg.GetTsConfigPackageDepsEnabled() {
+		return
+	}
+
+	emitted := make(map[string]struct{})
+	for _, f := range args.RegularFiles {
+		if path.Base(f) != NpmPackageFilename {
+			continue
+		}
+		dir := relDir(f)
+		scopeRel := path.Join(args.Rel, dir)
+		name := packageJsonTargetName(dir)
+		l := label.New(args.Config.RepoName, args.Rel, name)
+		if req := ts.usedPackageJsonDirs[scopeRel]; req != nil {
+			req.satisfied = true
+		} else if !ts.unregeneratedDescendantUses(scopeRel, l) {
+			continue
+		}
+		r := rule.NewRule(JsLibraryKind, name)
+		r.SetAttr("srcs", []string{f})
+		r.SetAttr("visibility", []string{":__subpackages__"})
+		result.Gen = append(result.Gen, r)
+		result.Imports = append(result.Imports, nil)
+		emitted[name] = struct{}{}
+	}
+
+	if args.File != nil {
+		for _, r := range args.File.Rules {
+			if _, ok := emitted[r.Name()]; !ok && isPackageJsonLibrary(args.Config, r) {
+				result.Empty = append(result.Empty, rule.NewRule(JsLibraryKind, r.Name()))
+			}
 		}
 	}
-	return deps, hasLocal
+}
+
+// isKind reports whether r is of kind, or of the kind map_kind renames it to.
+// Gazelle hands Imports and Resolve a copy of a rule with its original kind,
+// but other rules of a BUILD file carry their mapped kinds.
+func isKind(c *config.Config, r *rule.Rule, kind string) bool {
+	return r.Kind() == kind || (c.KindMap[kind].KindName != "" && r.Kind() == c.KindMap[kind].KindName)
+}
+
+// packageJsonLibrarySrc returns the package.json r carries if r is a
+// js_library whose only src is a package.json.
+func packageJsonLibrarySrc(c *config.Config, r *rule.Rule) (string, bool) {
+	if !isKind(c, r, JsLibraryKind) {
+		return "", false
+	}
+	srcs := r.AttrStrings("srcs")
+	if len(srcs) != 1 || path.Base(srcs[0]) != NpmPackageFilename {
+		return "", false
+	}
+	return srcs[0], true
+}
+
+// isPackageJsonLibrary reports whether r has the shape of a js_library
+// generated by addPackageJsonLibraries.
+func isPackageJsonLibrary(c *config.Config, r *rule.Rule) bool {
+	src, ok := packageJsonLibrarySrc(c, r)
+	return ok && r.Name() == packageJsonTargetName(relDir(src))
+}
+
+// unregeneratedDescendantUses reports whether a BUILD file below rel that this
+// run does not regenerate already lists l in a deps attribute, as when gazelle
+// runs on an ancestor only. Descendants this run regenerates record their need
+// in usedPackageJsonDirs instead. Directories with their own package.json are
+// skipped: tsc resolves everything below them to that file. So is
+// node_modules, which holds no BUILD files of the workspace's own but may be
+// large and is not always excluded from gazelle's walk.
+//
+// The walk cannot stop at regenerated directories: a non-recursive run may
+// regenerate a directory but not its subdirectories. Directories the run
+// visited are cached, so the walk only costs I/O for the ones it did not.
+func (ts *typeScriptLang) unregeneratedDescendantUses(rel string, l label.Label) bool {
+	d, err := walk.GetDirInfo(rel)
+	if err != nil {
+		return false
+	}
+	for _, sub := range d.Subdirs {
+		if sub == "node_modules" {
+			continue
+		}
+		subRel := path.Join(rel, sub)
+		sd, err := walk.GetDirInfo(subRel)
+		if err != nil || slices.Contains(sd.RegularFiles, NpmPackageFilename) {
+			continue
+		}
+		if _, regenerated := ts.tsConfigRegeneratedRels[subRel]; !regenerated && sd.File != nil && fileDependsOn(sd.File, l) {
+			return true
+		}
+		if ts.unregeneratedDescendantUses(subRel, l) {
+			return true
+		}
+	}
+	return false
+}
+
+// fileDependsOn reports whether any rule in f lists l in its deps.
+func fileDependsOn(f *rule.File, l label.Label) bool {
+	for _, r := range f.Rules {
+		for _, dep := range r.AttrStrings("deps") {
+			if !strings.HasSuffix(dep, l.Name) {
+				continue
+			}
+			d, err := label.Parse(dep)
+			if err != nil {
+				continue
+			}
+			d = d.Abs("", f.Pkg)
+			if d.Pkg == l.Pkg && d.Name == l.Name && (d.Repo == "" || d.Repo == l.Repo) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// packageScopeLabel returns the js_library that carries scopeRel's
+// package.json in the Bazel package that contains scopeRel, or an error
+// saying why that package has no such rule.
+func (ts *typeScriptLang) packageScopeLabel(cfg *JsGazelleConfig, args language.GenerateArgs, scopeRel string) (label.Label, error) {
+	// Gazelle configures only Bazel packages: under generation_mode update_only
+	// a directory without a BUILD file belongs to the nearest configured
+	// ancestor. The root config has rel "", so this always finds one.
+	pkgCfg := cfg
+	for !isRelAtOrAbove(pkgCfg.rel, scopeRel) {
+		pkgCfg = pkgCfg.parent
+	}
+	pkgRel := pkgCfg.rel
+	dir := strings.TrimPrefix(strings.TrimPrefix(scopeRel, pkgRel), "/")
+	src := path.Join(dir, NpmPackageFilename)
+	var reason string
+	switch {
+	case !pkgCfg.GenerationEnabled():
+		reason = "js generation is disabled there"
+	case !pkgCfg.GetTsConfigPackageDepsEnabled():
+		reason = fmt.Sprintf("enable '# gazelle:%s' there", Directive_TsConfigPackageDeps)
+	}
+	if reason != "" {
+		// Gazelle manages no library there, but a hand-written one serves
+		// just as well.
+		if r := findRule(pkgRel, func(r *rule.Rule) bool {
+			s, ok := packageJsonLibrarySrc(args.Config, r)
+			return ok && s == src
+		}); r != nil {
+			return label.New(args.Config.RepoName, pkgRel, r.Name()), nil
+		}
+		return label.NoLabel, fmt.Errorf("//%s does not provide it; %s", pkgRel, reason)
+	}
+	l := label.New(args.Config.RepoName, pkgRel, packageJsonTargetName(dir))
+	req := ts.usedPackageJsonDirs[scopeRel]
+	if req == nil {
+		// The walk cache is gone by DoneGeneratingRules, so check now whether
+		// the owning BUILD file already has the target. A rule that merely
+		// shares its name, with another kind or srcs, does not count.
+		exists := findRule(pkgRel, func(r *rule.Rule) bool {
+			s, ok := packageJsonLibrarySrc(args.Config, r)
+			return ok && s == src && r.Name() == l.Name
+		}) != nil
+		req = &packageJsonRequest{label: l, satisfied: exists}
+		ts.usedPackageJsonDirs[scopeRel] = req
+	}
+	req.requesters = append(req.requesters, args.Rel)
+	return l, nil
+}
+
+// packageJsonRequest records which Bazel packages depend on the js_library
+// carrying a package.json in an ancestor Bazel package.
+type packageJsonRequest struct {
+	label      label.Label
+	satisfied  bool // the owning BUILD file had the target, or this run generated it
+	requesters []string
+}
+
+// findRule returns the first rule in rel's BUILD file that matches pred.
+func findRule(rel string, pred func(*rule.Rule) bool) *rule.Rule {
+	d, err := walk.GetDirInfo(rel)
+	if err != nil || d.File == nil {
+		return nil
+	}
+	if i := slices.IndexFunc(d.File.Rules, pred); i >= 0 {
+		return d.File.Rules[i]
+	}
+	return nil
+}
+
+// DoneGeneratingRules warns about package.json js_library targets that
+// descendants depend on but that neither this run generated nor the owning
+// BUILD file already has. That happens when gazelle runs on a descendant but
+// not on its ancestor, such as 'gazelle app/sub/deep'.
+func (ts *typeScriptLang) DoneGeneratingRules() {
+	for _, scopeRel := range slices.Sorted(maps.Keys(ts.usedPackageJsonDirs)) {
+		req := ts.usedPackageJsonDirs[scopeRel]
+		if req.satisfied {
+			continue
+		}
+		requesters := make([]string, len(req.requesters))
+		for i, rel := range req.requesters {
+			requesters[i] = "//" + rel
+		}
+		BazelLog.Warnf("%s is missing (needed by %s); run gazelle on //%s to create it",
+			req.label.String(), strings.Join(requesters, ", "), req.label.Pkg)
+	}
+}
+
+// tsPackageJsonDir returns the directory of the nearest package.json strictly
+// above rel, the one tsc consults for rel's files. Unlike packageScopeDir it
+// sees package.json files in directories swept into an ancestor Bazel package.
+func tsPackageJsonDir(rel string) (string, bool) {
+	for rel != "" {
+		rel = relDir(rel)
+		// Unlike common.WalkHasPath, treat a directory gazelle cannot load
+		// (e.g. a broken BUILD file) as having none rather than exiting.
+		if d, err := walk.GetDirInfo(rel); err == nil && slices.Contains(d.RegularFiles, NpmPackageFilename) {
+			return rel, true
+		}
+	}
+	return "", false
+}
+
+// isRelAtOrAbove reports whether the repo-relative directory dir is rel or one
+// of its ancestors.
+func isRelAtOrAbove(dir, rel string) bool {
+	return dir == "" || dir == rel || strings.HasPrefix(rel, dir+"/")
 }
 
 func (ts *typeScriptLang) addTsConfigRules(cfg *JsGazelleConfig, args language.GenerateArgs, result *language.GenerateResult) {
-	var packageJsonDeps []*label.Label
-	var hasLocalPackageJson bool
-	if cfg.GetTsConfigPackageDepsEnabled() {
-		packageJsonDeps, hasLocalPackageJson = ts.collectTsConfigPackageJsonDeps(args)
-	}
+	ts.tsConfigRegeneratedRels[args.Rel] = struct{}{}
+	ts.addPackageJsonLibraries(cfg, args, result)
 
+	var packageJsonDeps []*label.Label
+	var hasBaseLocal bool
+	if cfg.GetTsConfigPackageDepsEnabled() {
+		packageJsonDeps, hasBaseLocal = ts.collectTsConfigPackageJsonDeps(args)
+	}
+	hasLocalPackageJson := len(packageJsonDeps) > 0
+
+	var emittedInfos []*TsProjectInfo
 	emittedNames := make(map[string]struct{})
 	for _, groupName := range cfg.TsConfigGroupNames() {
 		if !cfg.GetTsConfigGenerationEnabled(groupName) {
@@ -701,6 +948,25 @@ func (ts *typeScriptLang) addTsConfigRules(cfg *JsGazelleConfig, args language.G
 		result.Gen = append(result.Gen, tsconfigRule)
 		result.Imports = append(result.Imports, info)
 		result.RelsToIndex = append(result.RelsToIndex, ts.tsPackageInfoToRelsToIndex(cfg, args, info)...)
+		emittedInfos = append(emittedInfos, info)
+	}
+
+	// args.Rel's own files resolve to the nearest package.json at or above
+	// it; when args.Rel has none locally that is in an ancestor Bazel
+	// package, reached through the js_library it generates for it. Only
+	// request it once a ts_config was actually emitted here, so the ancestor
+	// does not keep a library nothing uses.
+	if cfg.GetTsConfigPackageDepsEnabled() && !hasBaseLocal && len(emittedInfos) > 0 {
+		if scopeRel, found := tsPackageJsonDir(args.Rel); found {
+			if l, err := ts.packageScopeLabel(cfg, args, scopeRel); err == nil {
+				for _, info := range emittedInfos {
+					info.staticDeps = append(info.staticDeps, &l)
+				}
+			} else {
+				BazelLog.Warnf("//%s cannot include %s in its ts_config: %v",
+					args.Rel, path.Join(scopeRel, NpmPackageFilename), err)
+			}
+		}
 	}
 }
 
@@ -869,6 +1135,7 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 
 	// Project data combined from all files.
 	info := newTsProjectInfo(group.name)
+
 	for _, f := range sourceFiles {
 		info.sources.Add(f)
 	}
@@ -876,8 +1143,8 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 		info.sources.Add(f)
 	}
 
-	// Asset files collected via custom asset globs. Added to the sources but
-	// always emitted as `assets`, never parsed or emitted as `srcs`.
+	// Asset files collected via custom asset globs. Added to the sources, never
+	// parsed, and emitted as `assets` of a ts_project or `srcs` of a js_library.
 	customAssets := make(map[string]struct{}, len(assetFiles))
 	for _, f := range assetFiles {
 		customAssets[f] = struct{}{}
@@ -949,6 +1216,33 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 		}
 	}
 
+	// Imports declared on this target group (see [Directive_Import]), minus any js_ignore_imports
+	// matches against the specifier as written. They are resolved alongside parsed imports, with
+	// a nearest import walking up the directory tree (see resolveNearestImport). They are added once
+	// parsed imports have claimed local data files, since a declared import only adds a dep, and
+	// are skipped when a source file already imports them.
+	for _, declared := range group.imports {
+		if cfg.IsImportIgnored(declared.spec) {
+			continue
+		}
+		imp := ImportStatement{
+			ImportSpec: resolve.ImportSpec{
+				Lang: LanguageName,
+				Imp:  declared.id,
+			},
+			ImportPath: declared.id,
+			// Not a file: name the directive so an unresolved import points at what declared it
+			SourcePath: "# gazelle:" + Directive_Import,
+			// Always optional. A directive cascades to every sub-package, so "no provider here"
+			// is the common case rather than an error.
+			Optional: true,
+			Nearest:  declared.nearest,
+		}
+		if !info.imports.Contains(imp) {
+			info.AddImport(imp)
+		}
+	}
+
 	// A rule of the same name might already exist
 	existing := ruleUtils.GetFileRuleByName(args, targetName)
 
@@ -957,6 +1251,12 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 		ruleKind = JsLibraryKind
 	}
 	sourceRule := rule.NewRule(ruleKind, targetName)
+
+	if ruleKind == JsLibraryKind && existing != nil {
+		if err := dropJsLibraryAssets(args, existing, targetName, info, customAssets); err != nil {
+			return nil, err
+		}
+	}
 
 	// TODO: this seems like a hack...
 	// Gazelle should support new rules changing the type of existing rules?
@@ -984,20 +1284,24 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 			sourceRule.DelAttr("assets")
 		}
 	} else {
-		// js_library has no `assets` attribute and asset files must never be
-		// emitted as `srcs`, so the js_asset_files directive is unsupported for
-		// targets that resolve to js_library (those with no transpiled sources).
-		if len(customAssets) > 0 {
+		// js_library has no `assets` attribute, so non-source files and js_asset_files matches
+		// are `srcs`. That needs gazelle to own the target's `srcs` with no `assets` left (only a
+		// rule of the kind js_library is mapped to keeps them, see dropJsLibraryAssets), so
+		// js_asset_files matches are an error for an existing rule that is kept, has pinned `srcs`
+		// or has `assets`.
+		if len(customAssets) > 0 && existing != nil &&
+			(existing.ShouldKeep() || srcsArePinned(existing) || existing.Attr("assets") != nil) {
 			assets := setToSlice(customAssets)
 			slices.Sort(assets)
 			return nil, fmt.Errorf(
-				"target %q has no transpiled sources and resolves to %s, which does not support asset files; "+
-					"remove the %q directive matching: %s",
-				targetName, JsLibraryKind, Directive_AssetFiles, strings.Join(assets, ", "),
+				"target %q has no transpiled sources and resolves to %s, and its existing rule is kept, "+
+					"has pinned \"srcs\" or has \"assets\", so the %q matches %s can't be added to its \"srcs\"; "+
+					"narrow the %q glob so it doesn't match here, or let gazelle own the rule by removing its "+
+					"\"# keep\", pinned \"srcs\" or \"assets\"",
+				targetName, JsLibraryKind, Directive_AssetFiles, strings.Join(assets, ", "), Directive_AssetFiles,
 			)
 		}
 		sourceRule.SetAttr("srcs", info.sources.Values())
-		sourceRule.DelAttr("assets")
 	}
 
 	if group.testonly {
@@ -1417,6 +1721,19 @@ func joinPkg(pkg, rel string) string {
 	return pkg + "/" + rel
 }
 
+// ancestorRels yields rel followed by each of its ancestor directories, ending with the workspace root ("").
+func ancestorRels(rel string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for {
+			if !yield(rel) || rel == "" {
+				return
+			}
+			base, _ := path.Split(rel)
+			rel = strings.TrimSuffix(base, "/")
+		}
+	}
+}
+
 // toImportPaths returns an iterator over all paths that p can be imported as.
 func toImportPaths(p string) iter.Seq[string] {
 	// NOTE: this is invoked extremely frequently so it's important to keep it fast and light.
@@ -1582,6 +1899,152 @@ func addLinkAllPackagesRule(cfg *JsGazelleConfig, args language.GenerateArgs, pn
 	}
 
 	BazelLog.Infof("add rule '%s' '%s:%s'", npmLinkAll.Kind(), args.Rel, npmLinkAll.Name())
+}
+
+// dropJsLibraryAssets removes the `assets` attribute from existing, a rule the target generates as
+// a js_library, which has no `assets` attribute and doesn't merge one. It applies to a ts_project,
+// or the kind it is mapped to, becoming a js_library, and to a rule of the kind js_library itself
+// with `assets`.
+// A rule of the kind js_library is mapped to may accept `assets`, so it is left alone, even when
+// ts_project maps to the same kind. The removal is gazelle's own merge of `assets` alone: every
+// entry not marked `# keep` goes, and the target's current files reach `srcs` through generation.
+//
+// It returns an error rather than leave a rule Bazel rejects, or drop files silently, when the
+// merge can't remove `assets` (the rule, attribute or an entry is kept, or the value is not a
+// plain list), or when pinned `srcs` don't hold a removed entry that is still one of the target's
+// files. js_asset_files matches are left to that directive's own check, so the user sees one
+// error for them. existing may already be modified by the merge when an error is returned; a
+// generation error stops before any BUILD file is written.
+func dropJsLibraryAssets(args language.GenerateArgs, existing *rule.Rule, targetName string, info *TsProjectInfo, customAssets map[string]struct{}) error {
+	if existing.Attr("assets") == nil {
+		return nil
+	}
+	if mapped := args.Config.KindMap[JsLibraryKind].KindName; mapped != "" && existing.Kind() == mapped {
+		return nil
+	}
+	if !isKind(args.Config, existing, TsProjectKind) && existing.Kind() != JsLibraryKind {
+		return nil
+	}
+
+	var dropped []string
+	if list, isList := existing.Attr("assets").(*bzl.ListExpr); isList {
+		for _, e := range list.List {
+			if str, ok := e.(*bzl.StringExpr); ok && !rule.ShouldKeep(e) {
+				if name, inPackage, _ := packageFile(args, str.Value); inPackage {
+					dropped = append(dropped, name)
+				}
+			}
+		}
+		rule.MergeRules(rule.NewRule(JsLibraryKind, targetName), existing, map[string]bool{"assets": true}, args.File.Path)
+	}
+	if existing.Attr("assets") != nil {
+		return fmt.Errorf(
+			"target %q in %q has no transpiled sources and resolves to a %s, which has no \"assets\" "+
+				"attribute, and gazelle can't remove its \"assets\" because they are kept or not a plain list; "+
+				"move them into \"srcs\" marked # keep, or remove them",
+			targetName, "//"+args.Rel, JsLibraryKind,
+		)
+	}
+
+	if !srcsArePinned(existing) {
+		return nil
+	}
+	var current []string
+	for _, f := range dropped {
+		if _, isCustomAsset := customAssets[f]; !isCustomAsset && info.sources.Contains(f) {
+			current = append(current, f)
+		}
+	}
+	if len(current) == 0 {
+		return nil
+	}
+	pinned := pinnedSrcFiles(args, existing)
+	var unplaced []string
+	for _, f := range current {
+		if !pinned[f] {
+			unplaced = append(unplaced, f)
+		}
+	}
+	if len(unplaced) > 0 {
+		slices.Sort(unplaced)
+		unplaced = slices.Compact(unplaced)
+		return fmt.Errorf(
+			"target %q in %q has no transpiled sources and resolves to a %s, which has no \"assets\" "+
+				"attribute, and its pinned \"srcs\" don't list its assets %s; add them to \"srcs\", or remove the imports that need them",
+			targetName, "//"+args.Rel, JsLibraryKind, strings.Join(unplaced, ", "),
+		)
+	}
+	return nil
+}
+
+// pinnedSrcFiles returns the files r's pinned `srcs` certainly hold: entries of plain lists,
+// through `+` and parentheses, that name a file in this package in the main repository (see
+// packageFile). A glob, a select() or a variable adds nothing, since gazelle can't evaluate them
+// exactly as Bazel does, so a file listed only there counts as not held and the caller reports it
+// rather than risk dropping it.
+func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) map[string]bool {
+	files := make(map[string]bool)
+	var add func(e bzl.Expr)
+	add = func(e bzl.Expr) {
+		switch e := e.(type) {
+		case *bzl.ListExpr:
+			for _, item := range e.List {
+				if str, ok := item.(*bzl.StringExpr); ok {
+					if name, inPackage, mainRepo := packageFile(args, str.Value); inPackage && mainRepo {
+						files[name] = true
+					}
+				}
+			}
+		case *bzl.BinaryExpr:
+			if e.Op == "+" {
+				add(e.X)
+				add(e.Y)
+			}
+		case *bzl.ParenExpr:
+			add(e.X)
+		}
+	}
+	add(r.Attr("srcs"))
+	return files
+}
+
+// packageFile reads s, an entry of a `srcs` or `assets` list, with Bazel's label syntax, by
+// structure rather than with gazelle's label parser, which rejects names Bazel accepts such as
+// non-ASCII ones. name is the package-relative file s names, and inPackage reports whether s
+// names a file in the package being generated, whatever its repository:
+//   - a plain path such as `logo.svg`, or `@icons/logo.svg` (a file in an `@`-named directory,
+//     which has no `//`), names that file;
+//   - `:logo.svg` names a file in this package;
+//   - `//pkg:logo.svg`, or `//pkg` for `//pkg:pkg`, names a file when pkg is this package.
+//
+// mainRepo reports whether s is certainly in the main repository: it has no repository, or the
+// empty apparent or canonical one (`@//`, `@@//`). The main repository can also go by names
+// gazelle can't be sure of (the module name, a module's `repo_name`, a WORKSPACE name), so
+// callers that must not drop a file treat a label in this package as this package's file
+// whatever its repository, and callers that must not claim a file require mainRepo too.
+func packageFile(args language.GenerateArgs, s string) (name string, inPackage, mainRepo bool) {
+	repo, rest := "", s
+	if strings.HasPrefix(s, "@") {
+		i := strings.Index(s, "//")
+		if i < 0 {
+			return s, true, true
+		}
+		repo, rest = strings.TrimPrefix(s[1:i], "@"), s[i:]
+	}
+	mainRepo = repo == ""
+
+	switch {
+	case strings.HasPrefix(rest, ":"):
+		return rest[1:], true, mainRepo
+	case strings.HasPrefix(rest, "//"):
+		pkg, target, hasTarget := strings.Cut(rest[2:], ":")
+		if !hasTarget {
+			target = path.Base(pkg)
+		}
+		return target, pkg == args.Rel, mainRepo
+	default:
+		return s, true, true
+	}
 }
 
 // srcsArePinned reports whether the srcs attribute is user-pinned and gazelle will not overwrite it.

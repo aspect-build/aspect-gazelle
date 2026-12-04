@@ -1,0 +1,58 @@
+diff --git a/BUILD.bazel b/BUILD.bazel
+new file mode 100644
+--- /dev/null
++++ b/BUILD.bazel
+@@ -0,0 +1,28 @@
++# Build files for github.com/tree-sitter/tree-sitter-python, added by
++# @aspect_go_treesitter_grammars//patches:tree-sitter-python-build.patch.
++# Gazelle cannot generate them: bindings/go/binding.go #includes the grammar
++# from ../../src, which holds no Go files.
++
++load("@rules_cc//cc:defs.bzl", "cc_library")
++
++cc_library(
++    name = "tree_sitter_python_sources",
++    hdrs = [
++        "src/parser.c",
++        "src/scanner.c",
++        "src/tree_sitter/alloc.h",
++        "src/tree_sitter/array.h",
++        "src/tree_sitter/parser.h",
++    ],
++    # Resolves binding.go's "../../src/parser.c" includes.
++    includes = ["bindings/go"],
++    visibility = ["//bindings/go:__pkg__"],
++)
++
++# The label other build files use for this module's Go package, such as the
++# rules_python Gazelle plugin's.
++alias(
++    name = "go_default_library",
++    actual = "//bindings/go",
++    visibility = ["//visibility:public"],
++)
+diff --git a/bindings/go/BUILD.bazel b/bindings/go/BUILD.bazel
+new file mode 100644
+--- /dev/null
++++ b/bindings/go/BUILD.bazel
+@@ -0,0 +1,20 @@
++load("@io_bazel_rules_go//go:def.bzl", "go_library")
++
++go_library(
++    name = "go",
++    srcs = ["binding.go"],
++    cdeps = ["//:tree_sitter_python_sources"],
++    cgo = True,
++    copts = [
++        "-std=c11",
++        "-fPIC",
++    ],
++    importpath = "github.com/tree-sitter/tree-sitter-python/bindings/go",
++    visibility = ["//visibility:public"],
++)
++
++alias(
++    name = "go_default_library",
++    actual = ":go",
++    visibility = ["//visibility:public"],
++)

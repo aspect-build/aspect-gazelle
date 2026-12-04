@@ -67,6 +67,8 @@ const (
 	Directive_Assets = "js_assets"
 	// The glob for additional asset files, in addition to assets detected within parsed source files.
 	Directive_AssetFiles = "js_asset_files"
+	// Declare an import specifier that no source file imports explicitly.
+	Directive_Import = "js_import"
 
 	// TODO(deprecated): remove - replaced with js_files [group]
 	Directive_CustomTargetFiles = "js_custom_files"
@@ -144,8 +146,28 @@ type TargetGroup struct {
 	// The `visibility` of the target
 	visibility []label.Label
 
+	// Imports declared via [Directive_Import] in this package and its ancestors, added to the target's
+	// `deps` in addition to those parsed out of its sources.
+	imports []declaredImport
+
 	// If the targets are always testonly
 	testonly bool
+}
+
+// The [Directive_Import] mode word resolving to the nearest provider at or above the importing package's directory.
+const importModeNearest = "nearest"
+
+// declaredImport represents a [Directive_Import] entry
+type declaredImport struct {
+	// The import specifier as written in the directive.
+	spec string
+
+	// The symbol to resolve: a package name, a workspace-relative file path, or for a nearest
+	// import a file path relative to each directory tried.
+	id string
+
+	// Resolve to the nearest provider at or above the importing package's directory.
+	nearest bool
 }
 
 func boolPtr(b bool) *bool { return &b }
@@ -302,6 +324,7 @@ func (g *TargetGroup) newChild() *TargetGroup {
 		inheritedSources: g.sourceGlobs(),
 		customAssets:     []string{},
 		inheritedAssets:  g.assetGlobs(),
+		imports:          slices.Clone(g.imports),
 		testonly:         g.testonly,
 		visibility:       g.visibility,
 	}
@@ -666,6 +689,22 @@ func (c *JsGazelleConfig) GetSourceTarget(targetName string) *TargetGroup {
 		if target.name == targetName {
 			return target
 		}
+	}
+
+	return nil
+}
+
+// AddTargetImport declares an import on the targetName group's target, in addition to those
+// inherited from ancestor packages. Declaring the same import again, with the same mode, has no
+// effect. See [declaredImport].
+func (c *JsGazelleConfig) AddTargetImport(targetName string, imp declaredImport) error {
+	target := c.GetSourceTarget(targetName)
+	if target == nil {
+		return fmt.Errorf("Target %q not found in %q", targetName, c.rel)
+	}
+
+	if !slices.ContainsFunc(target.imports, func(d declaredImport) bool { return d.id == imp.id && d.nearest == imp.nearest }) {
+		target.imports = append(target.imports, imp)
 	}
 
 	return nil

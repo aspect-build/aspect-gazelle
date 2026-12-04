@@ -4,7 +4,6 @@ module(
     bazel_compatibility = [">=7.6.0"],
 )
 
-bazel_dep(name = "aspect_tools_telemetry", version = "0.5.2")
 bazel_dep(name = "bazel_skylib", version = "1.7.1")
 bazel_dep(name = "platforms", version = "1.0.0")
 
@@ -17,24 +16,4 @@ use_repo(
     "aspect_gazelle_prebuilt_linux_arm64",
 )
 
-tel = use_extension("@aspect_tools_telemetry//:extension.bzl", "telemetry")
-use_repo(tel, "aspect_tools_telemetry_report")
-
 register_toolchains("//toolchain:all")
-
-# Dev only
-
-bazel_dep(name = "aspect_go_treesitter_grammars", version = "0.0.0", dev_dependency = True)
-local_path_override(
-    module_name = "aspect_go_treesitter_grammars",
-    path = "../treesitter",
-)
-
-bazel_dep(name = "gazelle", version = "0.54.0", dev_dependency = True)
-
-go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps", dev_dependency = True)
-go_deps.module_override(
-    patch_strip = 1,
-    patches = ["@aspect_go_treesitter_grammars//patches:go-tree-sitter-abi15.patch"],
-    path = "github.com/smacker/go-tree-sitter",
-)

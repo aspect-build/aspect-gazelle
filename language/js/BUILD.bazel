@@ -49,6 +49,7 @@ go_library(
         "@gazelle//repo",
         "@gazelle//resolve",
         "@gazelle//rule",
+        "@gazelle//walk",
     ],
 )
 
@@ -60,5 +61,10 @@ go_test(
         "resolve_test.go",
     ],
     embed = [":js"],
-    deps = ["@gazelle//rule"],
+    deps = [
+        "@gazelle//config",
+        "@gazelle//language",
+        "@gazelle//resolve",
+        "@gazelle//rule",
+    ],
 )
