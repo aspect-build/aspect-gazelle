@@ -1930,7 +1930,7 @@ func dropJsLibraryAssets(args language.GenerateArgs, existing *rule.Rule, target
 	if list, isList := existing.Attr("assets").(*bzl.ListExpr); isList {
 		for _, e := range list.List {
 			if str, ok := e.(*bzl.StringExpr); ok && !rule.ShouldKeep(e) {
-				if name, ok := samePackageFile(args, str.Value); ok {
+				if name, inPackage, _ := packageFile(args, str.Value); inPackage {
 					dropped = append(dropped, name)
 				}
 			}
@@ -1966,6 +1966,8 @@ func dropJsLibraryAssets(args language.GenerateArgs, existing *rule.Rule, target
 		}
 	}
 	if len(unplaced) > 0 {
+		slices.Sort(unplaced)
+		unplaced = slices.Compact(unplaced)
 		return fmt.Errorf(
 			"target %q in %q has no transpiled sources and resolves to a %s, which has no \"assets\" "+
 				"attribute, and its pinned \"srcs\" don't list its assets %s; add them to \"srcs\" or remove them",
@@ -1976,9 +1978,10 @@ func dropJsLibraryAssets(args language.GenerateArgs, existing *rule.Rule, target
 }
 
 // pinnedSrcFiles returns the files r's pinned `srcs` hold: list entries that name a file in this
-// package (see samePackageFile) and globs expanded against the package's files, through `+` and
-// parentheses. Other values, such as a select() or a variable, add nothing, so a file listed only
-// there counts as not held and the caller reports it rather than risk dropping it.
+// package in the main repository (see packageFile) and globs expanded against the package's
+// files, through `+` and parentheses. Other values, such as a select() or a variable, add nothing,
+// so a file listed only there counts as not held and the caller reports it rather than risk
+// dropping it.
 func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) map[string]bool {
 	files := make(map[string]bool)
 	var add func(e bzl.Expr)
@@ -1987,7 +1990,7 @@ func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) map[string]bool {
 		case *bzl.ListExpr:
 			for _, item := range e.List {
 				if str, ok := item.(*bzl.StringExpr); ok {
-					if name, ok := samePackageFile(args, str.Value); ok {
+					if name, inPackage, mainRepo := packageFile(args, str.Value); inPackage && mainRepo {
 						files[name] = true
 					}
 				}
@@ -2011,48 +2014,46 @@ func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) map[string]bool {
 	return files
 }
 
-// samePackageFile returns the package-relative file path that s, an entry of a `srcs` or
-// `assets` list, names in the package being generated. s is read with Bazel's label syntax, by
+// packageFile reads s, an entry of a `srcs` or `assets` list, with Bazel's label syntax, by
 // structure rather than with gazelle's label parser, which rejects names Bazel accepts such as
-// non-ASCII ones:
+// non-ASCII ones. name is the package-relative file s names, and inPackage reports whether s
+// names a file in the package being generated:
 //   - a plain path such as `logo.svg`, or `@icons/logo.svg` (a file in an `@`-named directory,
 //     which has no `//`), names that file;
 //   - `:logo.svg` names a file in this package;
-//   - `//pkg:logo.svg`, or `//pkg` for `//pkg:pkg`, names a file when pkg is this package;
-//   - a leading `@` or `@@` repository, before the `//`, must be the main repository: empty, or
-//     the workspace's own name.
+//   - `//pkg:logo.svg`, or `//pkg` for `//pkg:pkg`, names a file when pkg is this package.
 //
-// ok is false for a label in another package or repository.
-func samePackageFile(args language.GenerateArgs, s string) (name string, ok bool) {
-	repo, rest := "", s
+// mainRepo reports whether s is certainly in the main repository: it has no repository, the
+// empty apparent or canonical one (`@//`, `@@//`), or the module's own name. The main repository
+// can also go by names gazelle doesn't know (a module's `repo_name`, a WORKSPACE name), so
+// callers that must not drop a file treat a label in this package as this package's file
+// whatever its repository, and callers that must not claim a file require mainRepo too.
+func packageFile(args language.GenerateArgs, s string) (name string, inPackage, mainRepo bool) {
+	repo, canonical, rest := "", false, s
 	if strings.HasPrefix(s, "@") {
 		i := strings.Index(s, "//")
 		if i < 0 {
-			return s, true
+			return s, true, true
 		}
-		repo, rest = strings.TrimLeft(s[:i], "@"), s[i:]
+		repo, rest = s[1:i], s[i:]
+		if strings.HasPrefix(repo, "@") {
+			repo, canonical = repo[1:], true
+		}
 	}
+	mainRepo = repo == "" || (!canonical && repo == args.Config.RepoName)
 
 	switch {
 	case strings.HasPrefix(rest, ":"):
-		name = rest[1:]
+		return rest[1:], true, mainRepo
 	case strings.HasPrefix(rest, "//"):
 		pkg, target, hasTarget := strings.Cut(rest[2:], ":")
-		if pkg != args.Rel {
-			return "", false
-		}
 		if !hasTarget {
 			target = path.Base(pkg)
 		}
-		name = target
+		return target, pkg == args.Rel, mainRepo
 	default:
-		return s, true
+		return s, true, true
 	}
-
-	if repo != "" && repo != args.Config.RepoName {
-		return "", false
-	}
-	return name, true
 }
 
 // srcsArePinned reports whether the srcs attribute is user-pinned and gazelle will not overwrite it.

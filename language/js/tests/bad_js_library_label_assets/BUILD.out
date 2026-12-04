@@ -1,5 +1,5 @@
-# An assets entry written as a label still names the imported logo.svg,
-# which the pinned srcs don't list.
+# Assets entries naming the imported logo.svg as a path and as a label, which
+# the pinned srcs don't list, are reported once.
 # gazelle:js_files **/*.ts
 
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
@@ -7,5 +7,8 @@ load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 ts_project(
     name = "bad_js_library_label_assets",
     srcs = ["index.d.ts"],  # keep
-    assets = [":logo.svg"],
+    assets = [
+        "logo.svg",
+        ":logo.svg",
+    ],
 )
