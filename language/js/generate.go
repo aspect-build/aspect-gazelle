@@ -142,8 +142,10 @@ func (ts *typeScriptLang) tsPackageInfoToRelsToIndex(cfg *JsGazelleConfig, args 
 		// Might be a direct import of a file or dir
 		i = append(i, impt.Imp)
 
-		// Might require tsconfig path expansion (rootDir[s], paths etc.)
-		i = append(i, ts.tsconfig.ExpandPaths(impt.SourcePath, impt.Imp, info.groupName)...)
+		// Might require tsconfig path expansion (rootDir[s], paths etc.), as resolveImport expands it
+		for _, p := range ts.tsconfig.ExpandPaths(impt.SourcePath, impt.ImportPath, info.groupName) {
+			i = append(i, toImportSpecPath("", impt.SourcePath, p))
+		}
 
 		// Might be a node-style '#' subpath import mapped to package files via
 		// package.json 'imports', or a self-reference (the package's own name)
