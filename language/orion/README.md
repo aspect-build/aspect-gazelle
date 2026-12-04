@@ -70,6 +70,15 @@ go_deps.module_override(
 )
 ```
 
+The same overrides are needed however the `github.com/aspect-build/aspect-gazelle/language/orion` Go module reaches
+your build, including through a `git_override` of `aspect_gazelle_orion` or a `go.mod` requirement that `go_deps` reads:
+its tree-sitter dependencies are always fetched by your root module's `go_deps`. The `bazel_dep` on
+`aspect_go_treesitter_grammars` is what lets your `MODULE.bazel` refer to the patch labels.
+
+If you are upgrading from a version that used `github.com/smacker/go-tree-sitter`, remove the `go_deps.module_override`
+that applied `@aspect_go_treesitter_grammars//patches:go-tree-sitter-abi15.patch` to `github.com/smacker/go-tree-sitter`
+(that patch no longer exists) and add the four overrides above instead.
+
 Then embed orion in a `gazelle_binary` and point it at your plugins:
 
 ```starlark
