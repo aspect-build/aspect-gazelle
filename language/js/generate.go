@@ -1970,7 +1970,7 @@ func dropJsLibraryAssets(args language.GenerateArgs, existing *rule.Rule, target
 		unplaced = slices.Compact(unplaced)
 		return fmt.Errorf(
 			"target %q in %q has no transpiled sources and resolves to a %s, which has no \"assets\" "+
-				"attribute, and its pinned \"srcs\" don't list its assets %s; add them to \"srcs\" or remove them",
+				"attribute, and its pinned \"srcs\" don't list its assets %s; add them to \"srcs\", or remove the imports that need them",
 			targetName, "//"+args.Rel, JsLibraryKind, strings.Join(unplaced, ", "),
 		)
 	}
@@ -2011,7 +2011,7 @@ func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) map[string]bool {
 // packageFile reads s, an entry of a `srcs` or `assets` list, with Bazel's label syntax, by
 // structure rather than with gazelle's label parser, which rejects names Bazel accepts such as
 // non-ASCII ones. name is the package-relative file s names, and inPackage reports whether s
-// names a file in the package being generated:
+// names a file in the package being generated, whatever its repository:
 //   - a plain path such as `logo.svg`, or `@icons/logo.svg` (a file in an `@`-named directory,
 //     which has no `//`), names that file;
 //   - `:logo.svg` names a file in this package;
