@@ -2014,12 +2014,22 @@ func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) map[string]bool {
 // samePackageFile returns the package-relative file path that s, an entry of a `srcs` or
 // `assets` list, names in the package being generated: a path such as `logo.svg`, or a label in
 // the main repository and this package such as `:logo.svg`, `//pkg:logo.svg` or
-// `@//pkg:logo.svg`. A plain path parses as a relative label naming that file. A string that
-// doesn't parse as a label, such as `@icons/logo.svg`, is taken as the path gazelle writes for a
-// file in an `@`-named directory. ok is false for a label in another package or repository.
+// `@//pkg:logo.svg`. A plain path parses as a relative label naming that file. gazelle's label
+// parser rejects some strings Bazel accepts, such as a non-ASCII name, so for those the
+// same-package label prefixes are stripped by hand; what remains without a label form, such as
+// `@icons/logo.svg`, is the path gazelle writes for a file in an `@`-named directory. ok is false
+// for a label in another package or repository.
 func samePackageFile(args language.GenerateArgs, s string) (name string, ok bool) {
 	l, err := label.Parse(s)
 	if err != nil {
+		for _, prefix := range []string{":", "//" + args.Rel + ":", "@//" + args.Rel + ":", "@@//" + args.Rel + ":"} {
+			if rest, ok := strings.CutPrefix(s, prefix); ok {
+				return rest, true
+			}
+		}
+		if strings.Contains(s, "//") {
+			return "", false
+		}
 		return s, true
 	}
 	sameRepo := l.Repo == "" || l.Repo == "@" || l.Repo == args.Config.RepoName
