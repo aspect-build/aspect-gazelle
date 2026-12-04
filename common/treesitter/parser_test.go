@@ -2,6 +2,7 @@ package treesitter
 
 import (
 	"slices"
+	"sync"
 	"testing"
 
 	golang "github.com/aspect-build/aspect-gazelle/treesitter/golang"
@@ -146,4 +147,40 @@ func TestAST_CloseIdempotent(t *testing.T) {
 	}
 	ast.Close()
 	ast.Close() // must not panic or double-send the tree for deletion
+}
+
+// Concurrent GetQuery calls for one uncached query all get the cached copy;
+// the copies that lose the race are closed, never the cached one.
+func TestGetQuery_concurrentCompile(t *testing.T) {
+	const queryStr = `(function_declaration name: (identifier) @concurrent)`
+	ast := parseGo(t, goSource)
+
+	results := make([]TreeQuery, 16)
+	var wg sync.WaitGroup
+	for i := range results {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			q, err := GetQuery(goGrammar, queryStr)
+			if err != nil {
+				t.Errorf("GetQuery: %v", err)
+				return
+			}
+			results[i] = q
+		}()
+	}
+	wg.Wait()
+
+	for _, q := range results {
+		if q != results[0] {
+			t.Fatal("GetQuery returned different queries for the same query string")
+		}
+	}
+	var names []string
+	for captures := range ast.Query(results[0]) {
+		names = append(names, captures["concurrent"])
+	}
+	if want := []string{"Foo", "Bar", "baz"}; !slices.Equal(names, want) {
+		t.Errorf("captured names = %v, want %v", names, want)
+	}
 }

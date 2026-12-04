@@ -122,7 +122,10 @@ if [[ -n "$SRC_MODULE_ROOT" ]]; then
 		"${UNPACK_DIR}/${PREFIX}/MODULE.bazel")
 	USES_SMACKER=$(grep -c "github.com/smacker/go-tree-sitter" "${UNPACK_DIR}/${PREFIX}/go.mod" || true)
 	USES_GO_TREE_SITTER=$(grep -c "github.com/tree-sitter/go-tree-sitter" "${UNPACK_DIR}/${PREFIX}/go.mod" || true)
-	USES_PYTHON_GRAMMAR=$(grep -rl --include=BUILD.bazel "@aspect_go_treesitter_grammars//python" "${UNPACK_DIR}/${PREFIX}" | wc -l | tr -d ' ')
+	USES_PYTHON_GRAMMAR=0
+	if grep -rq --include=BUILD.bazel "@aspect_go_treesitter_grammars//python" "${UNPACK_DIR}/${PREFIX}"; then
+		USES_PYTHON_GRAMMAR=1
+	fi
 	if [[ "$GRAMMARS_VERSION" == "0.0.0" ]]; then
 		echo "${MODULE_NAME} depends on unreleased aspect_go_treesitter_grammars 0.0.0; bump it to a published treesitter-v* version" >&2
 		exit 1

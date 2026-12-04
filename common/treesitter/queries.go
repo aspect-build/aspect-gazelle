@@ -31,7 +31,12 @@ func GetQuery(lang Language, queryStr string) (TreeQuery, error) {
 		if err != nil {
 			return nil, err
 		}
-		q, _ = queryCache.LoadOrStore(key, sq)
+		var loaded bool
+		q, loaded = queryCache.LoadOrStore(key, sq)
+		if loaded {
+			// Another caller cached the same query first; free this copy.
+			sq.q.Close()
+		}
 	}
 	return q.(*sitterQuery), nil
 }
