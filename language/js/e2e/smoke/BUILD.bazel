@@ -1,5 +1,7 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@gazelle//:def.bzl", "gazelle", "gazelle_binary")
+load("@npm//:defs.bzl", "npm_link_all_packages")
 
 # A gazelle binary embedding the JS/TS language under test, exactly how a
 # downstream consumer of @aspect_gazelle_js would build one. The ts_project /
@@ -28,4 +30,32 @@ build_test(
         ":aspect_gazelle_js_e2e_smoke",
         ":aspect_gazelle_js_e2e_smoke_tests",
     ],
+)
+
+npm_link_all_packages(name = "node_modules")
+
+ts_project(
+    name = "aspect_gazelle_js_e2e_smoke",
+    srcs = [
+        "greet.ts",
+        "index.ts",
+    ],
+    declaration = True,
+    tsconfig = ":tsconfig",
+    deps = [":node_modules/tslib"],
+)
+
+ts_project(
+    name = "aspect_gazelle_js_e2e_smoke_tests",
+    testonly = True,
+    srcs = ["greet.spec.ts"],
+    declaration = True,
+    tsconfig = ":tsconfig",
+    deps = [":aspect_gazelle_js_e2e_smoke"],
+)
+
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+    visibility = [":__subpackages__"],
 )

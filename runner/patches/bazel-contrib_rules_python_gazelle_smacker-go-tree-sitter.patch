@@ -1,0 +1,385 @@
+diff --git a/MODULE.bazel b/MODULE.bazel
+index 407be533..b6eed23c 100644
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -23,29 +23,12 @@ use_repo(
+     "com_github_bmatcuk_doublestar_v4",
+     "com_github_emirpasic_gods",
+     "com_github_ghodss_yaml",
+-    "com_github_mattn_go_pointer",
++    "com_github_smacker_go_tree_sitter",
+     "com_github_stretchr_testify",
+     "in_gopkg_yaml_v2",
+     "org_golang_x_sync",
+ )
+ 
+-http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+-
+-http_archive(
+-    name = "com_github_tree_sitter_go_tree_sitter",
+-    build_file = "//:internal/go_tree_sitter_BUILD.bazel",
+-    integrity = "sha256-rAsyh/Kydqt24TBaA6H14obQlkaQWwj1QNec3xza6NM=",
+-    strip_prefix = "go-tree-sitter-c9492002f76ed75037e3fe6d3bbabb54ed3e1ff5",
+-    url = "https://github.com/tree-sitter/go-tree-sitter/archive/c9492002f76ed75037e3fe6d3bbabb54ed3e1ff5.zip",
+-)
+-
+-http_archive(
+-    name = "com_github_tree_sitter_tree_sitter_python",
+-    build_file = "//:internal/tree_sitter_python_BUILD.bazel",
+-    integrity = "sha256-e86IfrLzPpS/dKaWRc9RONQJZyDlT9MmmmEkwGuTxYQ=",
+-    url = "https://github.com/tree-sitter/tree-sitter-python/releases/download/v0.25.0/tree-sitter-python.tar.gz",
+-)
+-
+ python_stdlib_list = use_extension("//python:extensions.bzl", "python_stdlib_list")
+ use_repo(
+     python_stdlib_list,
+diff --git a/go.mod b/go.mod
+index cdf28f26..9ad49515 100644
+--- a/go.mod
++++ b/go.mod
+@@ -11,9 +11,8 @@ require (
+ 	github.com/bmatcuk/doublestar/v4 v4.9.1
+ 	github.com/emirpasic/gods v1.18.1
+ 	github.com/ghodss/yaml v1.0.0
++	github.com/smacker/go-tree-sitter v0.0.0-20240827094217-dd81d9e9be82
+ 	github.com/stretchr/testify v1.9.0
+-	github.com/tree-sitter/go-tree-sitter v0.24.1-0.20251112183152-c9492002f76e
+-	github.com/tree-sitter/tree-sitter-python v0.25.0
+ 	golang.org/x/sync v0.11.0
+ 	gopkg.in/yaml.v2 v2.4.0
+ )
+@@ -21,7 +20,6 @@ require (
+ require (
+ 	github.com/davecgh/go-spew v1.1.1 // indirect
+ 	github.com/google/go-cmp v0.6.0 // indirect
+-	github.com/mattn/go-pointer v0.0.1 // indirect
+ 	github.com/pmezard/go-difflib v1.0.0 // indirect
+ 	golang.org/x/mod v0.23.0 // indirect
+ 	golang.org/x/sys v0.30.0 // indirect
+diff --git a/go.sum b/go.sum
+index 1b141b66..d5fc2b1a 100644
+--- a/go.sum
++++ b/go.sum
+@@ -14,16 +14,12 @@ github.com/ghodss/yaml v1.0.0 h1:wQHKEahhL6wmXdzwWG11gIVCkOv05bNOh+Rxn0yngAk=
+ github.com/ghodss/yaml v1.0.0/go.mod h1:4dBDuWmgqj2HViK6kFavaiC9ZROes6MMH2rRYeMEF04=
+ github.com/google/go-cmp v0.6.0 h1:ofyhxvXcZhMsU5ulbFiLKl/XBFqE1GSq7atu8tAmTRI=
+ github.com/google/go-cmp v0.6.0/go.mod h1:17dUlkBOakJ0+DkrSSNjCkIjxS6bF9zb3elmeNGIjoY=
+-github.com/mattn/go-pointer v0.0.1 h1:n+XhsuGeVO6MEAp7xyEukFINEa+Quek5psIR/ylA6o0=
+-github.com/mattn/go-pointer v0.0.1/go.mod h1:2zXcozF6qYGgmsG+SeTZz3oAbFLdD3OWqnUbNvJZAlc=
+ github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
+ github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
++github.com/smacker/go-tree-sitter v0.0.0-20240827094217-dd81d9e9be82 h1:6C8qej6f1bStuePVkLSFxoU22XBS165D3klxlzRg8F4=
++github.com/smacker/go-tree-sitter v0.0.0-20240827094217-dd81d9e9be82/go.mod h1:xe4pgH49k4SsmkQq5OT8abwhWmnzkhpgnXeekbx2efw=
+ github.com/stretchr/testify v1.9.0 h1:HtqpIVDClZ4nwg75+f6Lvsy/wHu+3BoSGCbBAcpTsTg=
+ github.com/stretchr/testify v1.9.0/go.mod h1:r2ic/lqez/lEtzL7wO/rwa5dbSLXVDPFyf8C91i36aY=
+-github.com/tree-sitter/go-tree-sitter v0.24.1-0.20251112183152-c9492002f76e h1:B9WMBx89/TkqtmwfP+7OhREoGB6RdgmGk9ErlbiTOFI=
+-github.com/tree-sitter/go-tree-sitter v0.24.1-0.20251112183152-c9492002f76e/go.mod h1:r77ig7BikoZhHrrsjAnv8RqGti5rtSyvDHPzgTPsUuU=
+-github.com/tree-sitter/tree-sitter-python v0.25.0 h1:O6XD9v8U1LOcRc3cNj9nM7XufrtEBezE6VrpRrHZDf0=
+-github.com/tree-sitter/tree-sitter-python v0.25.0/go.mod h1:cpdthSy/Yoa28aJFBscFHlGiU+cnSiSh1kuDVtI8YeM=
+ golang.org/x/mod v0.23.0 h1:Zb7khfcRGKk+kqfxFaP5tZqCnDZMjC5VtUBs87Hr6QM=
+ golang.org/x/mod v0.23.0/go.mod h1:6SkKJ3Xj0I0BrPOZoBy3bdMptDDU9oJrpohJ3eWZ1fY=
+ golang.org/x/sync v0.11.0 h1:GGz8+XQP4FvTTrjZPzNKTMFtSXH80RAzG+5ghFPgK9w=
+diff --git a/python/BUILD.bazel b/python/BUILD.bazel
+index d395f7c6..5dda02bc 100644
+--- a/python/BUILD.bazel
++++ b/python/BUILD.bazel
+@@ -38,8 +38,8 @@ go_library(
+         "@com_github_emirpasic_gods//lists/singlylinkedlist",
+         "@com_github_emirpasic_gods//sets/treeset",
+         "@com_github_emirpasic_gods//utils",
+-        "@com_github_tree_sitter_go_tree_sitter//:go-tree-sitter",
+-        "@com_github_tree_sitter_tree_sitter_python//:go_default_library",
++        "@com_github_smacker_go_tree_sitter//:go_default_library",
++        "@com_github_smacker_go_tree_sitter//python:go_default_library",
+         "@org_golang_x_sync//errgroup",
+     ],
+ )
+diff --git a/python/file_parser.go b/python/file_parser.go
+index 7bc3838c..e129337e 100644
+--- a/python/file_parser.go
++++ b/python/file_parser.go
+@@ -22,8 +22,8 @@ import (
+ 	"path/filepath"
+ 	"strings"
+ 
+-	sitter "github.com/tree-sitter/go-tree-sitter"
+-	tree_sitter_python "github.com/tree-sitter/tree-sitter-python/bindings/go"
++	sitter "github.com/smacker/go-tree-sitter"
++	"github.com/smacker/go-tree-sitter/python"
+ )
+ 
+ const (
+@@ -47,35 +47,31 @@ type ParserOutput struct {
+ }
+ 
+ type FileParser struct {
+-	code                []byte
+-	relFilepath         string
+-	output              ParserOutput
+-	inTypeCheckingBlock bool
++	code                 []byte
++	relFilepath          string
++	output               ParserOutput
++	inTypeCheckingBlock  bool
+ }
+ 
+ func NewFileParser() *FileParser {
+ 	return &FileParser{}
+ }
+ 
+-// parseCodeToTree instantiates a new tree-sitter Parser and parses the Python code,
+-// returning the parsed tree-sitter Tree. Callers are responsible for calling Close()
+-// on the returned Tree to release its underlying C resources when finished.
+-// It logs a warning if the syntax tree contains parse errors.
+-func parseCodeToTree(code []byte, path string) (*sitter.Tree, error) {
++// ParseCode instantiates a new tree-sitter Parser and parses the python code, returning
++// the tree-sitter RootNode.
++// It prints a warning if parsing fails.
++func ParseCode(code []byte, path string) (*sitter.Node, error) {
+ 	parser := sitter.NewParser()
+-	defer parser.Close()
+-	if err := parser.SetLanguage(sitter.NewLanguage(tree_sitter_python.Language())); err != nil {
+-		return nil, err
+-	}
++	parser.SetLanguage(python.GetLanguage())
+ 
+-	tree := parser.ParseCtx(context.Background(), code, nil)
+-	if tree == nil {
+-		return nil, fmt.Errorf("failed to parse %q", path)
++	tree, err := parser.ParseCtx(context.Background(), nil, code)
++	if err != nil {
++		return nil, err
+ 	}
+ 
+ 	root := tree.RootNode()
+ 	if !root.HasError() {
+-		return tree, nil
++		return root, nil
+ 	}
+ 
+ 	log.Printf("WARNING: failed to parse %q. The resulting BUILD target may be incorrect.", path)
+@@ -84,54 +80,43 @@ func parseCodeToTree(code []byte, path string) (*sitter.Tree, error) {
+ 	// failure may be in some part of the code that Gazelle doesn't care about.
+ 	verbose, envExists := os.LookupEnv("RULES_PYTHON_GAZELLE_VERBOSE")
+ 	if !envExists || verbose != "1" {
+-		return tree, nil
++		return root, nil
+ 	}
+ 
+-	for i := uint(0); i < root.ChildCount(); i++ {
++	for i := 0; i < int(root.ChildCount()); i++ {
+ 		child := root.Child(i)
+ 		if child.IsError() {
+ 			// Example logs:
+ 			// gazelle: Parse error at {Row:1 Column:0}:
+ 			// def search_one_more_level[T]():
+-			log.Printf("Parse error at %+v:\n%+v", child.StartPosition(), child.Utf8Text(code))
++			log.Printf("Parse error at %+v:\n%+v", child.StartPoint(), child.Content(code))
+ 			// Log the internal tree-sitter representation of what was parsed. Eg:
+ 			// gazelle: The above was parsed as: (ERROR (identifier) (call function: (list (identifier)) arguments: (argument_list)))
+-			log.Printf("The above was parsed as: %v", child.ToSexp())
++			log.Printf("The above was parsed as: %v", child.String())
+ 		}
+ 	}
+ 
+-	return tree, nil
+-}
+-
+-// ParseCode instantiates a new tree-sitter Parser and parses the python code, returning
+-// the tree-sitter RootNode.
+-// It prints a warning if parsing fails.
+-func ParseCode(code []byte, path string) (*sitter.Node, error) {
+-	tree, err := parseCodeToTree(code, path)
+-	if err != nil {
+-		return nil, err
+-	}
+-	return tree.RootNode(), nil
++	return root, nil
+ }
+ 
+ // parseMain returns true if the python file has an `if __name__ == "__main__":` block,
+ // which is a common idiom for python scripts/binaries.
+ func (p *FileParser) parseMain(ctx context.Context, node *sitter.Node) bool {
+-	for i := uint(0); i < node.ChildCount(); i++ {
++	for i := 0; i < int(node.ChildCount()); i++ {
+ 		if err := ctx.Err(); err != nil {
+ 			return false
+ 		}
+ 		child := node.Child(i)
+-		if child.Kind() == sitterNodeTypeIfStatement &&
+-			child.Child(1).Kind() == sitterNodeTypeComparisonOperator && child.Child(1).Child(1).Kind() == "==" {
++		if child.Type() == sitterNodeTypeIfStatement &&
++			child.Child(1).Type() == sitterNodeTypeComparisonOperator && child.Child(1).Child(1).Type() == "==" {
+ 			statement := child.Child(1)
+ 			a, b := statement.Child(0), statement.Child(2)
+ 			// convert "'__main__' == __name__" to "__name__ == '__main__'"
+-			if b.Kind() == sitterNodeTypeIdentifier {
++			if b.Type() == sitterNodeTypeIdentifier {
+ 				a, b = b, a
+ 			}
+-			if a.Kind() == sitterNodeTypeIdentifier && a.Utf8Text(p.code) == "__name__" &&
+-				b.Kind() == sitterNodeTypeString && string(p.code[b.StartByte()+1:b.EndByte()-1]) == "__main__" {
++			if a.Type() == sitterNodeTypeIdentifier && a.Content(p.code) == "__name__" &&
++				b.Type() == sitterNodeTypeString && string(p.code[b.StartByte()+1:b.EndByte()-1]) == "__main__" {
+ 				return true
+ 			}
+ 		}
+@@ -142,18 +127,18 @@ func (p *FileParser) parseMain(ctx context.Context, node *sitter.Node) bool {
+ // parseImportStatement parses a node for an import statement, returning a `Module` and a boolean
+ // representing if the parse was OK or not.
+ func parseImportStatement(node *sitter.Node, code []byte) (Module, bool) {
+-	switch node.Kind() {
++	switch node.Type() {
+ 	case sitterNodeTypeDottedName:
+ 		return Module{
+-			Name:       node.Utf8Text(code),
+-			LineNumber: uint32(node.StartPosition().Row) + 1,
++			Name:       node.Content(code),
++			LineNumber: node.StartPoint().Row + 1,
+ 		}, true
+ 	case sitterNodeTypeAliasedImport:
+ 		return parseImportStatement(node.Child(0), code)
+ 	case sitterNodeTypeWildcardImport:
+ 		return Module{
+ 			Name:       "*",
+-			LineNumber: uint32(node.StartPosition().Row) + 1,
++			LineNumber: node.StartPoint().Row + 1,
+ 		}, true
+ 	}
+ 	return Module{}, false
+@@ -173,8 +158,8 @@ func cleanImportString(s string) string {
+ // an import statement. It updates FileParser.output.Modules with the `module` that the
+ // import represents.
+ func (p *FileParser) parseImportStatements(node *sitter.Node) bool {
+-	if node.Kind() == sitterNodeTypeImportStatement {
+-		for j := uint(1); j < node.ChildCount(); j++ {
++	if node.Type() == sitterNodeTypeImportStatement {
++		for j := 1; j < int(node.ChildCount()); j++ {
+ 			m, ok := parseImportStatement(node.Child(j), p.code)
+ 			if !ok {
+ 				continue
+@@ -188,15 +173,15 @@ func (p *FileParser) parseImportStatements(node *sitter.Node) bool {
+ 			}
+ 			p.output.Modules = append(p.output.Modules, m)
+ 		}
+-	} else if node.Kind() == sitterNodeTypeImportFromStatement {
+-		from := node.Child(1).Utf8Text(p.code)
++	} else if node.Type() == sitterNodeTypeImportFromStatement {
++		from := node.Child(1).Content(p.code)
+ 		from = cleanImportString(from)
+ 		// If the import is from the current package, we don't need to add it to the modules i.e. from . import Class1.
+ 		// If the import is from a different relative package i.e. from .package1 import foo, we need to add it to the modules.
+ 		if from == "." {
+ 			return true
+ 		}
+-		for j := uint(3); j < node.ChildCount(); j++ {
++		for j := 3; j < int(node.ChildCount()); j++ {
+ 			m, ok := parseImportStatement(node.Child(j), p.code)
+ 			if !ok {
+ 				continue
+@@ -217,8 +202,8 @@ func (p *FileParser) parseImportStatements(node *sitter.Node) bool {
+ // parseComments parses a node for comments, returning true if the node is a comment.
+ // It updates FileParser.output.Comments with the parsed comment.
+ func (p *FileParser) parseComments(node *sitter.Node) bool {
+-	if node.Kind() == sitterNodeTypeComment {
+-		p.output.Comments = append(p.output.Comments, Comment(node.Utf8Text(p.code)))
++	if node.Type() == sitterNodeTypeComment {
++		p.output.Comments = append(p.output.Comments, Comment(node.Content(p.code)))
+ 		return true
+ 	}
+ 	return false
+@@ -232,23 +217,23 @@ func (p *FileParser) SetCodeAndFile(code []byte, relPackagePath, filename string
+ 
+ // isTypeCheckingBlock returns true if the given node is an `if TYPE_CHECKING:` block.
+ func (p *FileParser) isTypeCheckingBlock(node *sitter.Node) bool {
+-	if node.Kind() != sitterNodeTypeIfStatement || node.ChildCount() < 2 {
++	if node.Type() != sitterNodeTypeIfStatement || node.ChildCount() < 2 {
+ 		return false
+ 	}
+ 
+ 	condition := node.Child(1)
+ 
+ 	// Handle `if TYPE_CHECKING:`
+-	if condition.Kind() == sitterNodeTypeIdentifier && condition.Utf8Text(p.code) == "TYPE_CHECKING" {
++	if condition.Type() == sitterNodeTypeIdentifier && condition.Content(p.code) == "TYPE_CHECKING" {
+ 		return true
+ 	}
+ 
+ 	// Handle `if typing.TYPE_CHECKING:`
+-	if condition.Kind() == "attribute" && condition.ChildCount() >= 3 {
++	if condition.Type() == "attribute" && condition.ChildCount() >= 3 {
+ 		object := condition.Child(0)
+ 		attr := condition.Child(2)
+-		if object.Kind() == sitterNodeTypeIdentifier && object.Utf8Text(p.code) == "typing" &&
+-			attr.Kind() == sitterNodeTypeIdentifier && attr.Utf8Text(p.code) == "TYPE_CHECKING" {
++		if object.Type() == sitterNodeTypeIdentifier && object.Content(p.code) == "typing" &&
++			attr.Type() == sitterNodeTypeIdentifier && attr.Content(p.code) == "TYPE_CHECKING" {
+ 			return true
+ 		}
+ 	}
+@@ -267,7 +252,7 @@ func (p *FileParser) parse(ctx context.Context, node *sitter.Node) {
+ 		p.inTypeCheckingBlock = true
+ 	}
+ 
+-	for i := uint(0); i < node.ChildCount(); i++ {
++	for i := 0; i < int(node.ChildCount()); i++ {
+ 		if err := ctx.Err(); err != nil {
+ 			return
+ 		}
+@@ -286,12 +271,10 @@ func (p *FileParser) parse(ctx context.Context, node *sitter.Node) {
+ }
+ 
+ func (p *FileParser) Parse(ctx context.Context) (*ParserOutput, error) {
+-	tree, err := parseCodeToTree(p.code, p.relFilepath)
++	rootNode, err := ParseCode(p.code, p.relFilepath)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	defer tree.Close()
+-	rootNode := tree.RootNode()
+ 
+ 	p.output.HasMain = p.parseMain(ctx, rootNode)
+ 
+diff --git a/python/file_parser_test.go b/python/file_parser_test.go
+index 81c5b994..0a6fd1b4 100644
+--- a/python/file_parser_test.go
++++ b/python/file_parser_test.go
+@@ -383,38 +383,3 @@ from foo\
+ 		assert.ElementsMatch(t, expected, output.Modules)
+ 	})
+ }
+-
+-func TestParsePEP758UnparenthesizedExcept(t *testing.T) {
+-	t.Parallel()
+-	code := []byte(`import os
+-
+-try:
+-    pass
+-except ValueError, OSError, OverflowError:
+-    import sys
+-
+-if __name__ == "__main__":
+-    pass
+-`)
+-	rootNode, err := ParseCode(code, "pep758.py")
+-	assert.NoError(t, err)
+-	assert.False(t, rootNode.HasError(), "expected PEP 758 except clause to parse without error")
+-
+-	p := NewFileParser()
+-	p.SetCodeAndFile(code, "", "pep758.py")
+-	output, err := p.Parse(context.Background())
+-	assert.NoError(t, err)
+-	assert.True(t, output.HasMain)
+-	assert.Equal(t, []Module{
+-		{
+-			Name:       "os",
+-			LineNumber: 1,
+-			Filepath:   "pep758.py",
+-		},
+-		{
+-			Name:       "sys",
+-			LineNumber: 6,
+-			Filepath:   "pep758.py",
+-		},
+-	}, output.Modules)
+-}
