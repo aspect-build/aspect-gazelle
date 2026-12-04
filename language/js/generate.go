@@ -1286,7 +1286,7 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 	} else {
 		// js_library has no `assets` attribute, so non-source files and js_asset_files matches
 		// are `srcs`. That needs gazelle to own the target's `srcs` with no `assets` left (only a
-		// js_library mapped to another kind keeps them, see dropJsLibraryAssets), so
+		// rule of the kind js_library is mapped to keeps them, see dropJsLibraryAssets), so
 		// js_asset_files matches are an error for an existing rule that is kept, has pinned `srcs`
 		// or has `assets`.
 		if len(customAssets) > 0 && existing != nil &&
@@ -1903,7 +1903,8 @@ func addLinkAllPackagesRule(cfg *JsGazelleConfig, args language.GenerateArgs, pn
 
 // dropJsLibraryAssets removes the `assets` attribute from existing, a rule the target generates as
 // a js_library, which has no `assets` attribute and doesn't merge one. It applies to a ts_project,
-// or the kind it is mapped to, becoming a js_library, and to an unmapped js_library with `assets`.
+// or the kind it is mapped to, becoming a js_library, and to a rule of the kind js_library itself
+// with `assets`.
 // A rule of the kind js_library is mapped to may accept `assets`, so it is left alone, even when
 // ts_project maps to the same kind. The removal is gazelle's own merge of `assets` alone: every
 // entry not marked `# keep` goes, and the target's current files reach `srcs` through generation.
@@ -1974,10 +1975,10 @@ func dropJsLibraryAssets(args language.GenerateArgs, existing *rule.Rule, target
 	return nil
 }
 
-// pinnedSrcFiles returns the files r's pinned `srcs` hold: plain list entries that name a file in
-// this package (see samePackageFile) and globs expanded against the package's files, through any
-// concatenation. Other values, such as a select(), add nothing, so a file listed only there counts
-// as not held.
+// pinnedSrcFiles returns the files r's pinned `srcs` hold: list entries that name a file in this
+// package (see samePackageFile) and globs expanded against the package's files, through `+` and
+// parentheses. Other values, such as a select() or a variable, add nothing, so a file listed only
+// there counts as not held and the caller reports it rather than risk dropping it.
 func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) map[string]bool {
 	files := make(map[string]bool)
 	var add func(e bzl.Expr)
@@ -1996,6 +1997,8 @@ func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) map[string]bool {
 				add(e.X)
 				add(e.Y)
 			}
+		case *bzl.ParenExpr:
+			add(e.X)
 		case *bzl.CallExpr:
 			if expanded, err := ruleUtils.ExpandSrcs(args.RegularFiles, e); err == nil {
 				for _, f := range expanded {
@@ -2011,13 +2014,10 @@ func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) map[string]bool {
 // samePackageFile returns the package-relative file path that s, an entry of a `srcs` or
 // `assets` list, names in the package being generated: a path such as `logo.svg`, or a label in
 // the main repository and this package such as `:logo.svg`, `//pkg:logo.svg` or
-// `@//pkg:logo.svg`. A string that looks like a label but doesn't parse as one, such as
-// `@types/logo.svg`, is taken as the path gazelle writes for a file in an `@`-named directory.
-// ok is false for a label in another package or repository.
+// `@//pkg:logo.svg`. A plain path parses as a relative label naming that file. A string that
+// doesn't parse as a label, such as `@icons/logo.svg`, is taken as the path gazelle writes for a
+// file in an `@`-named directory. ok is false for a label in another package or repository.
 func samePackageFile(args language.GenerateArgs, s string) (name string, ok bool) {
-	if !isLabelString(s) {
-		return s, true
-	}
 	l, err := label.Parse(s)
 	if err != nil {
 		return s, true
@@ -2027,11 +2027,6 @@ func samePackageFile(args language.GenerateArgs, s string) (name string, ok bool
 		return "", false
 	}
 	return l.Name, true
-}
-
-// isLabelString reports whether s is written as a label rather than a file path.
-func isLabelString(s string) bool {
-	return strings.HasPrefix(s, ":") || strings.HasPrefix(s, "@") || strings.Contains(s, "//")
 }
 
 // srcsArePinned reports whether the srcs attribute is user-pinned and gazelle will not overwrite it.
