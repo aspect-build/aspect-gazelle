@@ -1278,18 +1278,8 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 			sourceRule.DelAttr("assets")
 		}
 	} else {
-		// js_library has no `assets` attribute and asset files must never be
-		// emitted as `srcs`, so the js_asset_files directive is unsupported for
-		// targets that resolve to js_library (those with no transpiled sources).
-		if len(customAssets) > 0 {
-			assets := setToSlice(customAssets)
-			slices.Sort(assets)
-			return nil, fmt.Errorf(
-				"target %q has no transpiled sources and resolves to %s, which does not support asset files; "+
-					"remove the %q directive matching: %s",
-				targetName, JsLibraryKind, Directive_AssetFiles, strings.Join(assets, ", "),
-			)
-		}
+		// js_library has no `assets` attribute, so asset files, including js_asset_files
+		// matches, are `srcs`, as non-source js_files matches are.
 		sourceRule.SetAttr("srcs", info.sources.Values())
 		sourceRule.DelAttr("assets")
 	}
