@@ -611,6 +611,9 @@ func (ts *typeScriptLang) resolveImport(
 	// A relative import written with the source extension (./x.ts) resolves
 	// as the emitted file (./x.js), as rewriteRelativeImportExtensions does.
 	if emitted, specifier, ok := toEmittedExtensionImport(impStm); ok {
+		if override := findOverride(c, c.Exts[LanguageName].(*JsGazelleConfig), emitted.ImportSpec); override != nil {
+			return Resolution_Label, []*label.Label{override}, nil
+		}
 		return ts.resolveImportSpecifier(c, ix, from, emitted, specifier, groupName)
 	}
 
