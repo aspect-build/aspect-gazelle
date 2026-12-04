@@ -162,8 +162,12 @@ func (ts *typeScriptLang) sourceFileImports(c *config.Config, r *rule.Rule, f *r
 			}
 		}
 
-		for _, s := range srcPaths {
+		for i, s := range srcPaths {
 			for impt := range toImportPaths(s) {
+				// An output directory holds what a source emits, never the source itself.
+				if i > 0 && impt == s && isTranspiledSourceFileType(s) {
+					continue
+				}
 				provides = append(provides, resolve.ImportSpec{
 					Lang: LanguageName,
 					Imp:  impt,
@@ -529,6 +533,12 @@ func (ts *typeScriptLang) resolveImports(
 				deps.Add(override)
 				continue
 			}
+			if emitted, ok := toEmittedImportSpec(imp); ok {
+				if override := findOverride(c, cfg, emitted); override != nil {
+					deps.Add(override)
+					continue
+				}
+			}
 		}
 
 		resolutionType, resolved, err := ts.resolveImport(c, ix, from, imp, groupName)
@@ -591,6 +601,12 @@ func (ts *typeScriptLang) resolveImports(
 	return nil
 }
 
+// resolveImport resolves impStm, an import with no gazelle:resolve or js_resolve override,
+// to the targets that provide it. It tries the rule index, then the tsconfig mappings (paths,
+// baseUrl, rootDirs) of the specifier as written, then raw source and generated files, then
+// native node modules, and returns the first that matches. A declared nearest import is
+// resolved by resolveNearestImport instead. An import that matches several rules, other than
+// a subpath import, is an error; Resolution_NotFound means nothing provides it.
 func (ts *typeScriptLang) resolveImport(
 	c *config.Config,
 	ix *resolve.RuleIndex,
@@ -598,41 +614,13 @@ func (ts *typeScriptLang) resolveImport(
 	impStm ImportStatement,
 	groupName string,
 ) (ResolutionType, []*label.Label, error) {
+	imp := impStm.ImportSpec
+
 	// A declared nearest import (js_import ... nearest) resolves against the importing
 	// package's directory and each ancestor directory instead of the bare spec.
 	if impStm.Nearest {
 		return ts.resolveNearestImport(c, ix, from, impStm)
 	}
-
-	if resolution, match, err := ts.resolveImportSpecifier(c, ix, from, impStm, impStm.ImportPath, groupName); resolution != Resolution_NotFound {
-		return resolution, match, err
-	}
-
-	// A relative import written with the source extension (./x.ts) resolves
-	// as the emitted file (./x.js), as rewriteRelativeImportExtensions does.
-	if emitted, specifier, ok := toEmittedExtensionImport(impStm); ok {
-		if override := findOverride(c, c.Exts[LanguageName].(*JsGazelleConfig), emitted.ImportSpec); override != nil {
-			return Resolution_Label, []*label.Label{override}, nil
-		}
-		return ts.resolveImportSpecifier(c, ix, from, emitted, specifier, groupName)
-	}
-
-	return Resolution_NotFound, nil, nil
-}
-
-// resolveImportSpecifier resolves impStm against the rule index, the tsconfig mappings of
-// specifier (paths, baseUrl, rootDirs), raw files and native node modules, in that order.
-// specifier is the import spelling the tsconfig mappings see; impStm.ImportPath stays the
-// spelling written in the source, for messages.
-func (ts *typeScriptLang) resolveImportSpecifier(
-	c *config.Config,
-	ix *resolve.RuleIndex,
-	from label.Label,
-	impStm ImportStatement,
-	specifier string,
-	groupName string,
-) (ResolutionType, []*label.Label, error) {
-	imp := impStm.ImportSpec
 
 	// Gazelle rule index
 	if resolution, match, err := ts.resolveExplicitImportFromIndex(c, ix, from, impStm); resolution != Resolution_NotFound {
@@ -641,7 +629,7 @@ func (ts *typeScriptLang) resolveImportSpecifier(
 
 	// References via tsconfig mappings (paths, baseUrl, rootDirs etc.) which tsc
 	// applies during module resolution, before raw file references are considered.
-	if tsconfigPaths := ts.tsconfig.ExpandPaths(impStm.SourcePath, specifier, groupName); len(tsconfigPaths) > 0 {
+	if tsconfigPaths := ts.tsconfig.ExpandPaths(impStm.SourcePath, impStm.ImportPath, groupName); len(tsconfigPaths) > 0 {
 		for _, p := range tsconfigPaths {
 			pImp := ImportStatement{
 				ImportSpec: resolve.ImportSpec{
@@ -726,26 +714,25 @@ func findOverride(c *config.Config, cfg *JsGazelleConfig, spec resolve.ImportSpe
 	return cfg.GetResolution(spec.Imp)
 }
 
-// toEmittedExtensionImport maps a relative import of a transpiled source file
-// by its real extension, such as './x.ts', to the same import of the file it
-// emits, such as './x.js'. It returns the mapped statement, whose ImportPath
-// keeps the spelling written in the source, and the mapped specifier for
-// tsconfig lookups. Imports of other extensions and bare specifiers are not
-// mapped.
-func toEmittedExtensionImport(impStm ImportStatement) (ImportStatement, string, bool) {
+// toEmittedImportSpec maps a relative import of a transpiled source file by its
+// own extension, such as './x.ts', to the spec of the file it emits, such as
+// 'pkg/x.js', so that a gazelle:resolve or js_resolve override written for the
+// emitted spelling also applies to the source spelling. Imports of other
+// extensions, of declaration files and bare specifiers are not mapped.
+func toEmittedImportSpec(impStm ImportStatement) (resolve.ImportSpec, bool) {
 	if !strings.HasPrefix(impStm.ImportPath, "./") && !strings.HasPrefix(impStm.ImportPath, "../") {
-		return impStm, "", false
+		return resolve.ImportSpec{}, false
+	}
+
+	if !isTranspiledSourceFileType(impStm.Imp) {
+		return resolve.ImportSpec{}, false
 	}
 
 	ext := path.Ext(impStm.Imp)
-	if !isTranspiledSourceFileExt(ext) || isDeclarationFileType(impStm.Imp) {
-		return impStm, "", false
-	}
-
-	emittedExt := toJsExt(ext)
-	emitted := impStm
-	emitted.Imp = strings.TrimSuffix(impStm.Imp, ext) + emittedExt
-	return emitted, strings.TrimSuffix(impStm.ImportPath, ext) + emittedExt, true
+	return resolve.ImportSpec{
+		Lang: impStm.Lang,
+		Imp:  strings.TrimSuffix(impStm.Imp, ext) + toJsExt(ext),
+	}, true
 }
 
 func (ts *typeScriptLang) resolveExplicitImportFromIndex(

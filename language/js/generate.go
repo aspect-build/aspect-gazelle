@@ -1727,7 +1727,14 @@ func ancestorRels(rel string) iter.Seq[string] {
 	}
 }
 
-// toImportPaths returns an iterator over all paths that p can be imported as.
+// toImportPaths returns an iterator over all paths that the file p can be imported as.
+//
+// A transpiled source such as x.ts is importable by its own path, as TypeScript
+// (allowImportingTsExtensions), Node type stripping and bundlers accept, and by
+// the paths of the files it emits: x.js, x.d.ts and, where the extension is
+// implicit, x. A declaration file x.d.ts is importable by its own path and by
+// those of the JavaScript it declares. An index file is also importable by its
+// directory.
 func toImportPaths(p string) iter.Seq[string] {
 	// NOTE: this is invoked extremely frequently so it's important to keep it fast and light.
 	// Do not cause unnecessary memory allocations such as splitting or slicing strings.
@@ -1763,8 +1770,8 @@ func toImportPaths(p string) iter.Seq[string] {
 				}
 			}
 		} else if isTranspiledSourceFileExt(pExt) {
-			// The transpiled files extensions
-			if !yield(pNoExt+toJsExt(pExt)) || !yield(pNoExt+toDtsExt(pExt)) {
+			// The source itself and the transpiled files extensions
+			if !yield(p) || !yield(pNoExt+toJsExt(pExt)) || !yield(pNoExt+toDtsExt(pExt)) {
 				return
 			}
 

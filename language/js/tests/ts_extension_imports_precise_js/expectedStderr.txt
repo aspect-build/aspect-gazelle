@@ -1,0 +1,1 @@
+Resolution Error: Import "./lib/x.js" from "main.ts" resolved to multiple targets (@ts_extension_imports_precise_js//lib, @ts_extension_imports_precise_js//lib:legacy) - this must be fixed using the "aspect:resolve" directive
