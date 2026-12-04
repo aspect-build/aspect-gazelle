@@ -1289,12 +1289,12 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 			return nil, fmt.Errorf(
 				"target %q has no transpiled sources and resolves to %s, and its existing rule is kept, "+
 					"has pinned \"srcs\" or has \"assets\", so the %q matches %s can't be added to its \"srcs\"; "+
-					"list them in \"srcs\" by hand or remove the directive",
-				targetName, JsLibraryKind, Directive_AssetFiles, strings.Join(assets, ", "),
+					"narrow the %q glob so it doesn't match here, or let gazelle own the rule by removing its "+
+					"\"# keep\", pinned \"srcs\" or \"assets\"",
+				targetName, JsLibraryKind, Directive_AssetFiles, strings.Join(assets, ", "), Directive_AssetFiles,
 			)
 		}
 		sourceRule.SetAttr("srcs", info.sources.Values())
-		sourceRule.DelAttr("assets")
 	}
 
 	if group.testonly {
