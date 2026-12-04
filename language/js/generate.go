@@ -2012,31 +2012,47 @@ func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) map[string]bool {
 }
 
 // samePackageFile returns the package-relative file path that s, an entry of a `srcs` or
-// `assets` list, names in the package being generated: a path such as `logo.svg`, or a label in
-// the main repository and this package such as `:logo.svg`, `//pkg:logo.svg` or
-// `@//pkg:logo.svg`. A plain path parses as a relative label naming that file. gazelle's label
-// parser rejects some strings Bazel accepts, such as a non-ASCII name, so for those the
-// same-package label prefixes are stripped by hand; what remains without a label form, such as
-// `@icons/logo.svg`, is the path gazelle writes for a file in an `@`-named directory. ok is false
-// for a label in another package or repository.
+// `assets` list, names in the package being generated. s is read with Bazel's label syntax, by
+// structure rather than with gazelle's label parser, which rejects names Bazel accepts such as
+// non-ASCII ones:
+//   - a plain path such as `logo.svg`, or `@icons/logo.svg` (a file in an `@`-named directory,
+//     which has no `//`), names that file;
+//   - `:logo.svg` names a file in this package;
+//   - `//pkg:logo.svg`, or `//pkg` for `//pkg:pkg`, names a file when pkg is this package;
+//   - a leading `@` or `@@` repository, before the `//`, must be the main repository: empty, or
+//     the workspace's own name.
+//
+// ok is false for a label in another package or repository.
 func samePackageFile(args language.GenerateArgs, s string) (name string, ok bool) {
-	l, err := label.Parse(s)
-	if err != nil {
-		for _, prefix := range []string{":", "//" + args.Rel + ":", "@//" + args.Rel + ":", "@@//" + args.Rel + ":"} {
-			if rest, ok := strings.CutPrefix(s, prefix); ok {
-				return rest, true
-			}
+	repo, rest := "", s
+	if strings.HasPrefix(s, "@") {
+		i := strings.Index(s, "//")
+		if i < 0 {
+			return s, true
 		}
-		if strings.Contains(s, "//") {
+		repo, rest = strings.TrimLeft(s[:i], "@"), s[i:]
+	}
+
+	switch {
+	case strings.HasPrefix(rest, ":"):
+		name = rest[1:]
+	case strings.HasPrefix(rest, "//"):
+		pkg, target, hasTarget := strings.Cut(rest[2:], ":")
+		if pkg != args.Rel {
 			return "", false
 		}
+		if !hasTarget {
+			target = path.Base(pkg)
+		}
+		name = target
+	default:
 		return s, true
 	}
-	sameRepo := l.Repo == "" || l.Repo == "@" || l.Repo == args.Config.RepoName
-	if !sameRepo || !(l.Relative || l.Pkg == args.Rel) {
+
+	if repo != "" && repo != args.Config.RepoName {
 		return "", false
 	}
-	return l.Name, true
+	return name, true
 }
 
 // srcsArePinned reports whether the srcs attribute is user-pinned and gazelle will not overwrite it.

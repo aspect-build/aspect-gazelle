@@ -1,0 +1,13 @@
+# Pinned srcs that list é.svg as a workspace-name label can take it.
+# gazelle:js_files **/*.ts
+
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+
+ts_project(
+    name = "pinned_repo_name",
+    srcs = [
+        "index.d.ts",
+        "@js_library_stale_assets//pinned_repo_name:é.svg",
+    ],  # keep
+    assets = ["é.svg"],
+)
