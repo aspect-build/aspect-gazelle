@@ -1,0 +1,11 @@
+# index.ts was removed, so this target resolves to js_library, but its existing
+# rule has an assets attribute for gazelle to reconcile.
+# gazelle:js_asset_files *.svg
+
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+
+ts_project(
+    name = "bad_asset_files_js_library_assets",
+    srcs = ["index.ts"],
+    assets = ["logo.svg"],
+)
