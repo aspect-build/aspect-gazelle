@@ -227,30 +227,35 @@ func TestGenerate(t *testing.T) {
 	})
 
 	t.Run("toImportPaths", func(t *testing.T) {
-		// Traditional [.d].ts[x] don't require an extension
-		assertImports(t, "bar.ts", []string{"bar", "bar.d.ts", "bar.js"})
-		assertImports(t, "bar.tsx", []string{"bar", "bar.d.ts", "bar.js"})
+		// Traditional [.d].ts[x] don't require an extension. A transpiled source is
+		// also importable by its own spelling, a declaration file never is.
+		assertImports(t, "bar.ts", []string{"bar", "bar.ts", "bar.d.ts", "bar.js"})
+		assertImports(t, "bar.tsx", []string{"bar", "bar.tsx", "bar.d.ts", "bar.js"})
 		assertImports(t, "bar.d.ts", []string{"bar", "bar.d.ts", "bar.js"})
-		assertImports(t, "foo/bar.ts", []string{"foo/bar", "foo/bar.d.ts", "foo/bar.js"})
-		assertImports(t, "foo/bar.tsx", []string{"foo/bar", "foo/bar.d.ts", "foo/bar.js"})
+		assertImports(t, "foo/bar.ts", []string{"foo/bar", "foo/bar.ts", "foo/bar.d.ts", "foo/bar.js"})
+		assertImports(t, "foo/bar.tsx", []string{"foo/bar", "foo/bar.tsx", "foo/bar.d.ts", "foo/bar.js"})
 		assertImports(t, "foo/bar.d.ts", []string{"foo/bar", "foo/bar.d.ts", "foo/bar.js"})
 
 		// Traditional [.d].ts[x] index files
-		assertImports(t, "bar/index.ts", []string{"bar/index", "bar/index.d.ts", "bar/index.js", "bar"})
+		assertImports(t, "bar/index.ts", []string{"bar/index", "bar/index.ts", "bar/index.d.ts", "bar/index.js", "bar"})
 		assertImports(t, "bar/index.d.ts", []string{"bar/index", "bar/index.d.ts", "bar/index.js", "bar"})
-		assertImports(t, "bar/index.tsx", []string{"bar/index", "bar/index.d.ts", "bar/index.js", "bar"})
+		assertImports(t, "bar/index.tsx", []string{"bar/index", "bar/index.tsx", "bar/index.d.ts", "bar/index.js", "bar"})
 
 		// .jsx is transpiled to .js + .d.ts like .tsx
-		assertImports(t, "bar.jsx", []string{"bar", "bar.d.ts", "bar.js"})
-		assertImports(t, "foo/bar.jsx", []string{"foo/bar", "foo/bar.d.ts", "foo/bar.js"})
-		assertImports(t, "bar/index.jsx", []string{"bar/index", "bar/index.d.ts", "bar/index.js", "bar"})
+		assertImports(t, "bar.jsx", []string{"bar", "bar.jsx", "bar.d.ts", "bar.js"})
+		assertImports(t, "foo/bar.jsx", []string{"foo/bar", "foo/bar.jsx", "foo/bar.d.ts", "foo/bar.js"})
+		assertImports(t, "bar/index.jsx", []string{"bar/index", "bar/index.jsx", "bar/index.d.ts", "bar/index.js", "bar"})
 
 		// .mjs and .cjs files require an extension
-		assertImports(t, "bar.mts", []string{"bar.mjs", "bar.d.mts"})
-		assertImports(t, "bar/index.mts", []string{"bar/index.mjs", "bar/index.d.mts", "bar"})
+		assertImports(t, "bar.mts", []string{"bar.mts", "bar.mjs", "bar.d.mts"})
+		assertImports(t, "bar/index.mts", []string{"bar/index.mts", "bar/index.mjs", "bar/index.d.mts", "bar"})
 		assertImports(t, "bar.d.mts", []string{"bar.d.mts", "bar.mjs"})
-		assertImports(t, "bar.cts", []string{"bar.cjs", "bar.d.cts"})
-		assertImports(t, "bar/index.cts", []string{"bar/index.cjs", "bar/index.d.cts", "bar"})
+		assertImports(t, "bar.cts", []string{"bar.cts", "bar.cjs", "bar.d.cts"})
+		assertImports(t, "bar/index.cts", []string{"bar/index.cts", "bar/index.cjs", "bar/index.d.cts", "bar"})
+
+		// Plain JavaScript is importable by its own spelling only
+		assertImports(t, "bar.js", []string{"bar", "bar.js"})
+		assertImports(t, "bar.mjs", []string{"bar.mjs"})
 		assertImports(t, "bar.d.cts", []string{"bar.d.cts", "bar.cjs"})
 	})
 
