@@ -1905,16 +1905,15 @@ func addLinkAllPackagesRule(cfg *JsGazelleConfig, args language.GenerateArgs, pn
 // a js_library, which has no `assets` attribute and doesn't merge one. It applies to a ts_project,
 // or the kind it is mapped to, becoming a js_library, and to an unmapped js_library with `assets`.
 // A rule of the kind js_library is mapped to may accept `assets`, so it is left alone, even when
-// ts_project maps to the same kind. The removal is
-// gazelle's own merge of `assets` alone: every entry not marked `# keep` goes, and the target's
-// current files reach `srcs` through generation.
+// ts_project maps to the same kind. The removal is gazelle's own merge of `assets` alone: every
+// entry not marked `# keep` goes, and the target's current files reach `srcs` through generation.
 //
 // It returns an error rather than leave a rule Bazel rejects, or drop files silently, when the
 // merge can't remove `assets` (the rule, attribute or an entry is kept, or the value is not a
 // plain list), or when pinned `srcs` don't hold a removed entry that is still one of the target's
 // files. js_asset_files matches are left to that directive's own check, so the user sees one
-// error for them. existing is modified by the merge even when the pinned-`srcs` check then
-// fails; a generation error stops before any BUILD file is written.
+// error for them. existing may already be modified by the merge when an error is returned; a
+// generation error stops before any BUILD file is written.
 func dropJsLibraryAssets(args language.GenerateArgs, existing *rule.Rule, targetName string, info *TsProjectInfo, customAssets map[string]struct{}) error {
 	if existing.Attr("assets") == nil {
 		return nil
@@ -1930,7 +1929,9 @@ func dropJsLibraryAssets(args language.GenerateArgs, existing *rule.Rule, target
 	if list, isList := existing.Attr("assets").(*bzl.ListExpr); isList {
 		for _, e := range list.List {
 			if str, ok := e.(*bzl.StringExpr); ok && !rule.ShouldKeep(e) {
-				dropped = append(dropped, str.Value)
+				if name, ok := samePackageFile(args, str.Value); ok {
+					dropped = append(dropped, name)
+				}
 			}
 		}
 		rule.MergeRules(rule.NewRule(JsLibraryKind, targetName), existing, map[string]bool{"assets": true}, args.File.Path)
@@ -1987,17 +1988,38 @@ func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) (files map[string]
 		files[f] = true
 	}
 	bzl.Walk(srcs, func(e bzl.Expr, _ []bzl.Expr) {
-		str, ok := e.(*bzl.StringExpr)
-		if !ok || !(strings.HasPrefix(str.Value, ":") || strings.Contains(str.Value, "//")) {
-			return
-		}
-		l, err := label.Parse(str.Value)
-		sameRepo := l.Repo == "" || l.Repo == "@" || l.Repo == args.Config.RepoName
-		if err == nil && sameRepo && (l.Relative || l.Pkg == args.Rel) {
-			files[l.Name] = true
+		if str, ok := e.(*bzl.StringExpr); ok && isLabelString(str.Value) {
+			if name, ok := samePackageFile(args, str.Value); ok {
+				files[name] = true
+			}
 		}
 	})
 	return files, true
+}
+
+// samePackageFile returns the package-relative file path that s, an entry of a `srcs` or
+// `assets` list, names in the package being generated: a path such as `logo.svg` or
+// `./logo.svg`, or a label in the main repository and this package such as `:logo.svg`,
+// `//pkg:logo.svg` or `@//pkg:logo.svg`. ok is false for a label in another package or
+// repository, or one that doesn't parse.
+func samePackageFile(args language.GenerateArgs, s string) (name string, ok bool) {
+	if !isLabelString(s) {
+		return path.Clean(s), true
+	}
+	l, err := label.Parse(s)
+	if err != nil {
+		return "", false
+	}
+	sameRepo := l.Repo == "" || l.Repo == "@" || l.Repo == args.Config.RepoName
+	if !sameRepo || !(l.Relative || l.Pkg == args.Rel) {
+		return "", false
+	}
+	return l.Name, true
+}
+
+// isLabelString reports whether s is written as a label rather than a file path.
+func isLabelString(s string) bool {
+	return strings.HasPrefix(s, ":") || strings.HasPrefix(s, "@") || strings.Contains(s, "//")
 }
 
 // srcsArePinned reports whether the srcs attribute is user-pinned and gazelle will not overwrite it.
