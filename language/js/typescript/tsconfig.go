@@ -754,8 +754,11 @@ func (c TsConfig) ExpandPaths(from, p string) []string {
 // A relative p is resolved as tsc resolves it: p is joined to the directory of
 // from, the longest rootDir containing the result is stripped from it, and what
 // remains is joined to each rootDir. A relative import from outside every
-// rootDir maps nowhere. A bare p, which tsc does not map, is joined to each
-// rootDir.
+// rootDir maps nowhere. Paths outside the workspace are dropped.
+//
+// A bare p is joined to each rootDir. tsc never maps a bare specifier through
+// rootDirs; the join is kept deliberately, for compatibility with
+// configurations that rely on it, as the tsconfig_rootdirs/src3 test does.
 func (c TsConfig) expandRootDirs(from, p string) []string {
 	if len(c.VirtualRootDirs) == 0 {
 		return nil
@@ -778,17 +781,25 @@ func (c TsConfig) expandRootDirs(from, p string) []string {
 
 	possible := make([]string, 0, len(c.VirtualRootDirs))
 	for _, v := range c.VirtualRootDirs {
-		possible = append(possible, cleanJoin3(c.ConfigDir, v, suffix))
+		if mapped := cleanJoin3(c.ConfigDir, v, suffix); !isOutsideWorkspace(mapped) {
+			possible = append(possible, mapped)
+		}
 	}
 	return possible
 }
 
+// isOutsideWorkspace reports whether the clean workspace-relative path p
+// leaves the workspace.
+func isOutsideWorkspace(p string) bool {
+	return p == ".." || strings.HasPrefix(p, "../")
+}
+
 // cutDirPrefix returns p relative to dir when p is dir or lies beneath it.
-// Both are clean paths relative to the workspace root, ".". A p starting with
-// ".." is outside the workspace, so beneath no dir.
+// Both are clean paths relative to the workspace root, ".". A p outside the
+// workspace is beneath no dir.
 func cutDirPrefix(p, dir string) (string, bool) {
 	switch {
-	case p == ".." || strings.HasPrefix(p, "../"):
+	case isOutsideWorkspace(p):
 		return "", false
 	case dir == ".":
 		return p, true

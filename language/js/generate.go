@@ -144,7 +144,7 @@ func (ts *typeScriptLang) tsPackageInfoToRelsToIndex(cfg *JsGazelleConfig, args 
 
 		// Might require tsconfig path expansion (rootDir[s], paths etc.), as resolveImport expands it
 		for _, p := range ts.tsconfig.ExpandPaths(impt.SourcePath, impt.ImportPath, info.groupName) {
-			i = append(i, toImportSpecPath("", impt.SourcePath, p))
+			i = append(i, toExpandedImportSpecPath(p))
 		}
 
 		// Might be a node-style '#' subpath import mapped to package files via
@@ -2092,6 +2092,13 @@ func toImportSpecPath(absoluteBase, importFrom, importPath string) string {
 	// Non-relative imports such as packages, paths depending on `rootDirs` etc.
 	// Clean any extra . / .. etc
 	return path.Clean(importPath)
+}
+
+// toExpandedImportSpecPath normalizes a path tsconfig path expansion returns, which is relative
+// to the workspace root, as toImportSpecPath normalizes a bare import path. A leading '.' is part
+// of the path, such as a '.gen' directory, never relative to the importing file.
+func toExpandedImportSpecPath(p string) string {
+	return toImportSpecPath("", "", p)
 }
 
 func stripImportQuery(importPath string) string {

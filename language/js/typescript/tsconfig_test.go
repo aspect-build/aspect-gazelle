@@ -853,6 +853,17 @@ func TestExpandPathsWithRootDirs(t *testing.T) {
 		assertExpandFrom(t, config, "tests/src/main.ts", "./foo", "tests/src/foo", "tests/generated/foo")
 	})
 
+	t.Run("rootDirs inherited from a base in another directory are relative to the base", func(t *testing.T) {
+		config, err := parseTsConfigJSONFile(make(map[string]*TsConfig), identityResolver, ".", "tests/subdir/extends-base-rootdirs.json")
+		if err != nil {
+			t.Fatalf("parseTsConfigJSONFile: %v", err)
+		}
+
+		assertExpandFrom(t, config, "tests/src/sub/main.ts", "./foo", "tests/src/sub/foo", "tests/generated/sub/foo")
+		assertExpandFrom(t, config, "tests/generated/main.ts", "../foo")
+		assertExpandFrom(t, config, "tests/subdir/main.ts", "./foo")
+	})
+
 	t.Run("empty rootDirs array overrides base so relative imports are not expanded", func(t *testing.T) {
 		config, err := parseTsConfigJSONFile(make(map[string]*TsConfig), identityResolver, ".", "tests/extends-base-rootdirs-empty.json")
 		if err != nil {
@@ -892,6 +903,13 @@ func TestExpandPathsWithRootDirs(t *testing.T) {
 		config := parseTest(t, "app", `{"compilerOptions": {"rootDirs": [".", "../shared"]}}`)
 
 		assertExpandFrom(t, config, "app/sub/main.ts", "./x", "app/sub/x", "shared/sub/x")
+	})
+
+	t.Run("rootDirs outside the workspace are dropped", func(t *testing.T) {
+		config := parseTest(t, ".", `{"compilerOptions": {"rootDirs": [".", "../outside", ".gen"]}}`)
+
+		assertExpandFrom(t, config, "sub/main.ts", "./x", "sub/x", ".gen/sub/x")
+		assertExpandFrom(t, config, "main.ts", "lib/x", "lib/x", "lib/x", ".gen/lib/x")
 	})
 
 	t.Run("bare imports are joined to each rootDir after baseUrl", func(t *testing.T) {
