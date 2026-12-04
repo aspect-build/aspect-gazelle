@@ -532,7 +532,11 @@ func (ts *typeScriptLang) resolveImports(
 			return err
 		}
 
-		types := ts.resolveImportTypes(c, ix, resolutionType, from, imp)
+		// A nearest import names a file in some package, never an npm package or ambient module.
+		var types []*label.Label
+		if !imp.Nearest {
+			types = ts.resolveImportTypes(c, ix, resolutionType, from, imp)
+		}
 		for _, typesDep := range types {
 			deps.Add(typesDep)
 		}
@@ -640,6 +644,9 @@ func (ts *typeScriptLang) resolveImport(
 // workspace root. The first package with a provider wins: a gazelle:resolve or js_resolve
 // override of that package's spec, an indexed rule, or the raw file. When the nearest provider
 // is the importing target itself the import is satisfied, and further ancestors are not tried.
+//
+// Each candidate is a file path, so it is looked up in the rule index only. Cross-resolution
+// would read its first segment as an npm package name.
 func (ts *typeScriptLang) resolveNearestImport(
 	c *config.Config,
 	ix *resolve.RuleIndex,
@@ -654,13 +661,14 @@ func (ts *typeScriptLang) resolveNearestImport(
 			Lang: impStm.ImportSpec.Lang,
 			Imp:  joinPkg(rel, impStm.Imp),
 		}
+		candidate.ImportPath = candidate.Imp
 
 		if override := findOverride(c, cfg, candidate.ImportSpec); override != nil {
 			return Resolution_Label, []*label.Label{override}, nil
 		}
 
-		resolution, match, err := ts.resolveExplicitImportFromIndex(c, ix, from, candidate)
-		if resolution != Resolution_NotFound {
+		matches := ix.FindRulesByImport(candidate.ImportSpec, LanguageName)
+		if resolution, match, err := resolveIndexMatches(matches, from, candidate); resolution != Resolution_NotFound {
 			return resolution, match, err
 		}
 
@@ -688,6 +696,12 @@ func (ts *typeScriptLang) resolveExplicitImportFromIndex(
 	impStm ImportStatement) (ResolutionType, []*label.Label, error) {
 
 	matches := ix.FindRulesByImportWithConfig(c, impStm.ImportSpec, LanguageName)
+	return resolveIndexMatches(matches, from, impStm)
+}
+
+// resolveIndexMatches turns the rules found for impStm into a resolution: none when it is a
+// self-import, an error when several rules match an import that is not a subpath import.
+func resolveIndexMatches(matches []resolve.FindResult, from label.Label, impStm ImportStatement) (ResolutionType, []*label.Label, error) {
 	if len(matches) == 0 {
 		return Resolution_NotFound, nil, nil
 	}
