@@ -1,6 +1,6 @@
 bazel_dep(name = "gazelle", version = "0.54.0")
-bazel_dep(name = "rules_go", version = "0.63.0")
-bazel_dep(name = "bazel_skylib", version = "1.8.2")
+bazel_dep(name = "rules_go", version = "0.65.0")
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "aspect_gazelle_runner")
 local_path_override(
     module_name = "aspect_gazelle_runner",
@@ -23,6 +23,15 @@ bazel_dep(name = "aspect_gazelle_orion")
 local_path_override(
     module_name = "aspect_gazelle_orion",
     path = "../../../language/orion",
+)
+
+# Overrides only apply in the root module, so this mirrors the runner's patch of
+# the python plugin (see the runner's MODULE.bazel). The patch is a symlink to
+# the runner's copy, since override patches must live in the root module.
+single_version_override(
+    module_name = "rules_python_gazelle_plugin",
+    patch_strip = 1,
+    patches = ["//:rules_python_gazelle_smacker-go-tree-sitter.patch"],
 )
 
 # The LLVM and Rust toolchains needed to build the gazelle binary's Rust js

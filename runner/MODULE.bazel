@@ -3,7 +3,7 @@ module(
     compatibility_level = 0,
 )
 
-bazel_dep(name = "bazel_skylib", version = "1.7.1")
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "platforms", version = "1.0.0")
 bazel_dep(name = "aspect_gazelle_js")
 local_path_override(
@@ -29,13 +29,25 @@ local_path_override(
     path = "../treesitter",
 )
 
-bazel_dep(name = "rules_go", version = "0.63.0")
+bazel_dep(name = "rules_go", version = "0.65.0")
 bazel_dep(name = "gazelle", version = "0.54.0")  # must match go.mod
 
 # Gazelle languages via bzlmod
-bazel_dep(name = "rules_buf", version = "0.5.4")
-bazel_dep(name = "rules_python_gazelle_plugin", version = "2.2.0")  # must match go.mod
+bazel_dep(name = "rules_buf", version = "0.6.1")
+bazel_dep(name = "rules_python_gazelle_plugin", version = "2.5.2")  # must match go.mod
 bazel_dep(name = "gazelle_cc", version = "0.6.0")  # must match go.mod
+
+# The python plugin is patched to parse with github.com/smacker/go-tree-sitter,
+# the binding every other tree-sitter grammar in this binary uses. Its upstream
+# binding, github.com/tree-sitter/go-tree-sitter, compiles a second copy of the
+# tree-sitter C runtime, and the two copies' symbols collide at link time.
+# Overrides only apply in the root module: a build that consumes this module must
+# apply the same patch (see e2e/bin/MODULE.bazel).
+single_version_override(
+    module_name = "rules_python_gazelle_plugin",
+    patch_strip = 1,
+    patches = ["//patches:bazel-contrib_rules_python_gazelle_smacker-go-tree-sitter.patch"],
+)
 
 # Override the gazelle used locally to apply aspect patches
 single_version_override(
