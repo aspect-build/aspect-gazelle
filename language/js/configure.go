@@ -367,9 +367,13 @@ func (c *JsGazelleConfig) parseImportDirective(value string) (string, declaredIm
 // declaredImportId returns the symbol a [Directive_Import] specifier resolves to. It follows JS
 // import semantics, with the declaring package standing in for the importing file: a "./" or
 // "../" specifier is a file relative to the declaring package, and a bare specifier is a package.
-// A nearest import's file is relative to each package the walk tries instead, so it must be a
+// A nearest import's file is relative to each directory the walk tries instead, so it must be a
 // relative specifier naming a file within the package.
 func (c *JsGazelleConfig) declaredImportId(spec string, nearest bool) (string, error) {
+	if strings.HasPrefix(spec, "/") {
+		return "", fmt.Errorf("%q is an absolute path; use a relative path such as \".%s\"", spec, spec)
+	}
+
 	if !isRelativeSpecifier(spec) {
 		if nearest {
 			return "", fmt.Errorf("%q is a package; %q needs a relative path such as \"./%s\"", spec, importModeNearest, spec)
@@ -385,7 +389,7 @@ func (c *JsGazelleConfig) declaredImportId(spec string, nearest bool) (string, e
 	id := path.Join(base, spec)
 	if id == "." || id == ".." || strings.HasPrefix(id, "../") {
 		if nearest {
-			return "", fmt.Errorf("%q must name a file within each package to be imported with %q", spec, importModeNearest)
+			return "", fmt.Errorf("%q must name a file within each directory to be imported with %q", spec, importModeNearest)
 		}
 		return "", fmt.Errorf("%q from %q does not name a file in the workspace", spec, c.rel)
 	}

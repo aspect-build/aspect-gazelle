@@ -131,7 +131,7 @@ func (ts *typeScriptLang) tsPackageInfoToRelsToIndex(cfg *JsGazelleConfig, args 
 	for it := info.imports.Iterator(); it.Next(); {
 		impt := it.Value()
 
-		// A nearest import is a path relative to each package its walk tries.
+		// A nearest import is a path relative to each directory its walk tries.
 		if impt.Nearest {
 			for rel := range ancestorRels(cfg.rel) {
 				i = append(i, joinPkg(rel, impt.Imp))
@@ -1218,7 +1218,7 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 
 	// Imports declared on this target group (see [Directive_Import]), minus any js_ignore_imports
 	// matches against the specifier as written. They are resolved alongside parsed imports, with
-	// a nearest import walking up the package tree (see resolveNearestImport). They are added once
+	// a nearest import walking up the directory tree (see resolveNearestImport). They are added once
 	// parsed imports have claimed local data files, since a declared import only adds a dep, and
 	// are skipped when a source file already imports them.
 	for _, declared := range group.imports {
@@ -1711,7 +1711,7 @@ func joinPkg(pkg, rel string) string {
 	return pkg + "/" + rel
 }
 
-// ancestorRels yields rel followed by each of its ancestor packages, ending with the workspace root ("").
+// ancestorRels yields rel followed by each of its ancestor directories, ending with the workspace root ("").
 func ancestorRels(rel string) iter.Seq[string] {
 	return func(yield func(string) bool) {
 		for {

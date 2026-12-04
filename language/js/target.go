@@ -32,7 +32,7 @@ type ImportStatement struct {
 	TypesOnly bool
 
 	// If the import resolves to the nearest provider at or above the importing
-	// package. Declared imports only (see [Directive_Import]).
+	// package's directory. Declared imports only (see [Directive_Import]).
 	Nearest bool
 }
 
@@ -107,7 +107,7 @@ func (i *TsProjectInfo) HasTsx() bool {
 }
 
 // importStatementComparator compares modules by name. A nearest import's name is relative to
-// each package its walk tries rather than a workspace path, so it sorts apart from a plain import
+// each directory its walk tries rather than a workspace path, so it sorts apart from a plain import
 // of the same name.
 func importStatementComparator(a, b ImportStatement) int {
 	if c := strings.Compare(a.Imp, b.Imp); c != 0 {

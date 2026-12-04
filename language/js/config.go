@@ -154,7 +154,7 @@ type TargetGroup struct {
 	testonly bool
 }
 
-// The [Directive_Import] mode word resolving to the nearest provider at or above the importing package.
+// The [Directive_Import] mode word resolving to the nearest provider at or above the importing package's directory.
 const importModeNearest = "nearest"
 
 // declaredImport represents a [Directive_Import] entry
@@ -163,10 +163,10 @@ type declaredImport struct {
 	spec string
 
 	// The symbol to resolve: a package name, a workspace-relative file path, or for a nearest
-	// import a file path relative to each package tried.
+	// import a file path relative to each directory tried.
 	id string
 
-	// Resolve to the nearest provider at or above the importing package.
+	// Resolve to the nearest provider at or above the importing package's directory.
 	nearest bool
 }
 

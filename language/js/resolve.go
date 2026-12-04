@@ -523,7 +523,7 @@ func (ts *typeScriptLang) resolveImports(
 	for it.Next() {
 		imp := it.Value()
 
-		// Overrides override all. A nearest import checks them for each package it tries instead.
+		// Overrides override all. A nearest import checks them for each directory it tries instead.
 		if !imp.Nearest {
 			if override := findOverride(c, cfg, imp.ImportSpec); override != nil {
 				deps.Add(override)
@@ -644,9 +644,10 @@ func (ts *typeScriptLang) resolveImport(
 }
 
 // resolveNearestImport resolves a declared nearest import by trying the import spec prefixed
-// with the importing package and each of its ancestors, ending with the bare spec at the
-// workspace root. The first package with a provider wins: a gazelle:resolve or js_resolve
-// override of that package's spec, an indexed rule, or the raw file. When the nearest provider
+// with the importing package's directory and each of its ancestor directories, ending with the
+// bare spec at the workspace root. As with Node's node_modules lookup these are directories, not
+// only Bazel packages. The first directory with a provider wins: a gazelle:resolve or js_resolve
+// override of that directory's path, an indexed rule, or the raw file. When the nearest provider
 // is the importing target itself the import is satisfied, and further ancestors are not tried.
 //
 // Each candidate is a file path, so it is looked up in the rule index, and for a proto-generated

@@ -286,6 +286,8 @@ func TestParseImportDirective(t *testing.T) {
 			wantImport: declaredImport{spec: ".", id: "foo"},
 		},
 		{name: "workspace root directory", value: ".", wantErr: true},
+		{name: "absolute path", value: "/l10n.yml", wantErr: true},
+		{name: "absolute nearest path", value: "/l10n.yml nearest", wantErr: true},
 		{name: "empty", value: "", wantErr: true},
 		{name: "mode word only", value: "nearest", wantErr: true},
 		{name: "too many positionals", value: "a b c", wantErr: true},
