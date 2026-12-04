@@ -1,4 +1,5 @@
-# gazelle:js_asset_files *.svg
+# index.ts was removed; index.d.ts still imports logo.svg, which the pinned
+# srcs don't list.
 
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 
