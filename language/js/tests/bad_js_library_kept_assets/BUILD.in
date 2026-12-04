@@ -1,10 +1,9 @@
-# A kept assets entry stays when the target becomes a js_library, for the
-# user to move.
+# gazelle:js_files **/*.{ts,svg}
 
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 
 ts_project(
-    name = "kept",
+    name = "bad_js_library_kept_assets",
     srcs = ["index.ts"],
     assets = [
         "extra.css",  # keep

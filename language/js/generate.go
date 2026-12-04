@@ -1252,6 +1252,33 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 	}
 	sourceRule := rule.NewRule(ruleKind, targetName)
 
+	// js_library has no `assets` attribute and doesn't merge one. A ts_project becoming a
+	// js_library, or a js_library left with `assets` by an older version, has the `assets`
+	// gazelle generated removed through gazelle's own merge, which honours `# keep`. Whatever
+	// the merge can't remove, or files that pinned `srcs` can't take, are an error rather than
+	// a rule Bazel rejects. Mapped kinds may accept `assets` and are left alone.
+	if ruleKind == JsLibraryKind && existing != nil && existing.Attr("assets") != nil &&
+		(existing.Kind() == TsProjectKind || existing.Kind() == JsLibraryKind) {
+		if srcsArePinned(existing) {
+			return nil, fmt.Errorf(
+				"target %q in %q has no transpiled sources and becomes a %s, which has no \"assets\" "+
+					"attribute, and its pinned \"srcs\" can't take its \"assets\"; move them into \"srcs\" or remove them",
+				targetName, "//"+args.Rel, JsLibraryKind,
+			)
+		}
+		if _, isList := existing.Attr("assets").(*bzl.ListExpr); isList {
+			rule.MergeRules(rule.NewRule(JsLibraryKind, targetName), existing, map[string]bool{"assets": true}, args.File.Path)
+		}
+		if existing.Attr("assets") != nil {
+			return nil, fmt.Errorf(
+				"target %q in %q has no transpiled sources and becomes a %s, which has no \"assets\" "+
+					"attribute, and gazelle can't remove its \"assets\" because they are kept or not a plain list; "+
+					"move them into \"srcs\" marked # keep, or remove them",
+				targetName, "//"+args.Rel, JsLibraryKind,
+			)
+		}
+	}
+
 	// TODO: this seems like a hack...
 	// Gazelle should support new rules changing the type of existing rules?
 	if existing != nil && existing.Kind() != ruleKind {

@@ -1,5 +1,4 @@
-# A mapped js_library's assets are gazelle-managed like its srcs: entries
-# not marked # keep are removed.
+# A mapped js_library kind may accept assets, so gazelle leaves them alone.
 # gazelle:map_kind js_library my_js_library //:my.bzl
 load("//:my.bzl", "my_js_library")
 
@@ -9,4 +8,5 @@ my_js_library(
         "index.d.ts",
         "logo.svg",
     ],
+    assets = ["extra.css"],
 )
