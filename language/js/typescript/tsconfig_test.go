@@ -43,7 +43,11 @@ func parseTest(t *testing.T, configDir, tsconfigJSON string) *TsConfig {
 }
 
 func assertExpand(t *testing.T, options *TsConfig, p string, expected ...string) {
-	actual := options.ExpandPaths(".", p)
+	assertExpandFrom(t, options, ".", p, expected...)
+}
+
+func assertExpandFrom(t *testing.T, options *TsConfig, from, p string, expected ...string) {
+	actual := options.ExpandPaths(from, p)
 
 	// TODO: why does reflect.DeepEqual not handle this case?
 	if len(actual) == 0 && len(expected) == 0 {
@@ -51,7 +55,7 @@ func assertExpand(t *testing.T, options *TsConfig, p string, expected ...string)
 	}
 
 	if !reflect.DeepEqual(actual, expected) {
-		t.Errorf("TsConfig ExpandPath(%q):\n\texpected: %v\n\tactual:   %v", p, expected, actual)
+		t.Errorf("TsConfig ExpandPath(%q, %q):\n\texpected: %v\n\tactual:   %v", from, p, expected, actual)
 	}
 }
 
@@ -846,7 +850,18 @@ func TestExpandPathsWithRootDirs(t *testing.T) {
 			t.Fatalf("parseTsConfigJSONFile: %v", err)
 		}
 
-		assertExpand(t, config, "./foo", "src/foo", "generated/foo")
+		assertExpandFrom(t, config, "tests/src/main.ts", "./foo", "tests/src/foo", "tests/generated/foo")
+	})
+
+	t.Run("rootDirs inherited from a base in another directory are relative to the base", func(t *testing.T) {
+		config, err := parseTsConfigJSONFile(make(map[string]*TsConfig), identityResolver, ".", "tests/subdir/extends-base-rootdirs.json")
+		if err != nil {
+			t.Fatalf("parseTsConfigJSONFile: %v", err)
+		}
+
+		assertExpandFrom(t, config, "tests/src/sub/main.ts", "./foo", "tests/src/sub/foo", "tests/generated/sub/foo")
+		assertExpandFrom(t, config, "tests/generated/main.ts", "../foo")
+		assertExpandFrom(t, config, "tests/subdir/main.ts", "./foo")
 	})
 
 	t.Run("empty rootDirs array overrides base so relative imports are not expanded", func(t *testing.T) {
@@ -855,7 +870,52 @@ func TestExpandPathsWithRootDirs(t *testing.T) {
 			t.Fatalf("parseTsConfigJSONFile: %v", err)
 		}
 
-		assertExpand(t, config, "./foo")
+		assertExpandFrom(t, config, "tests/src/main.ts", "./foo")
+	})
+
+	t.Run("relative imports map the importing file's place in its rootDir", func(t *testing.T) {
+		config := parseTest(t, "app", `{"compilerOptions": {"rootDirs": ["src", "gen"]}}`)
+
+		assertExpandFrom(t, config, "app/src/main.ts", "./x", "app/src/x", "app/gen/x")
+		assertExpandFrom(t, config, "app/src/sub/main.ts", "./x.ts", "app/src/sub/x.ts", "app/gen/sub/x.ts")
+		assertExpandFrom(t, config, "app/gen/sub/main.ts", "./deep/x.js", "app/src/sub/deep/x.js", "app/gen/sub/deep/x.js")
+		assertExpandFrom(t, config, "app/gen/sub/main.ts", "../x", "app/src/x", "app/gen/x")
+		assertExpandFrom(t, config, "app/src/main.ts", "./sub", "app/src/sub", "app/gen/sub")
+	})
+
+	t.Run("relative imports outside every rootDir are not expanded", func(t *testing.T) {
+		config := parseTest(t, "app", `{"compilerOptions": {"rootDirs": ["src", "gen"]}}`)
+
+		assertExpandFrom(t, config, "app/other/main.ts", "./x")
+		assertExpandFrom(t, config, "app/src/main.ts", "../x")
+		assertExpandFrom(t, config, "app/srcx/main.ts", "./x")
+	})
+
+	t.Run("the longest rootDir containing the import is stripped", func(t *testing.T) {
+		config := parseTest(t, ".", `{"compilerOptions": {"rootDirs": [".", "gen"]}}`)
+
+		assertExpandFrom(t, config, "gen/sub/main.ts", "./x", "sub/x", "gen/sub/x")
+		assertExpandFrom(t, config, "sub/main.ts", "./x", "sub/x", "gen/sub/x")
+		assertExpandFrom(t, config, "main.ts", "../x")
+	})
+
+	t.Run("rootDirs are relative to the tsconfig directory", func(t *testing.T) {
+		config := parseTest(t, "app", `{"compilerOptions": {"rootDirs": [".", "../shared"]}}`)
+
+		assertExpandFrom(t, config, "app/sub/main.ts", "./x", "app/sub/x", "shared/sub/x")
+	})
+
+	t.Run("rootDirs outside the workspace are dropped", func(t *testing.T) {
+		config := parseTest(t, ".", `{"compilerOptions": {"rootDirs": [".", "../outside", ".gen"]}}`)
+
+		assertExpandFrom(t, config, "sub/main.ts", "./x", "sub/x", ".gen/sub/x")
+		assertExpandFrom(t, config, "main.ts", "lib/x", "lib/x", "lib/x", ".gen/lib/x")
+	})
+
+	t.Run("bare imports are joined to each rootDir after baseUrl", func(t *testing.T) {
+		config := parseTest(t, "app", `{"compilerOptions": {"rootDirs": ["src", "gen"]}}`)
+
+		assertExpandFrom(t, config, "app/src/sub/main.ts", "lang/strings", "app/lang/strings", "app/src/lang/strings", "app/gen/lang/strings")
 	})
 }
 

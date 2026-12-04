@@ -634,7 +634,7 @@ func (ts *typeScriptLang) resolveImport(
 			pImp := ImportStatement{
 				ImportSpec: resolve.ImportSpec{
 					Lang: impStm.ImportSpec.Lang,
-					Imp:  toImportSpecPath("", impStm.SourcePath, p),
+					Imp:  toExpandedImportSpecPath(p),
 				},
 				SourcePath: impStm.SourcePath,
 				ImportPath: impStm.ImportPath,

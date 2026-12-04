@@ -2,11 +2,14 @@ package gazelle
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"reflect"
 	"slices"
 	"testing"
 
+	"github.com/bazelbuild/bazel-gazelle/config"
+	"github.com/bazelbuild/bazel-gazelle/language"
 	"github.com/bazelbuild/bazel-gazelle/rule"
 )
 
@@ -560,6 +563,66 @@ func TestPackageScopeDir(t *testing.T) {
 			if gotDir != tc.wantDir || gotOk != tc.wantOk {
 				t.Errorf("packageScopeDir(%q) = (%q, %v); want (%q, %v)",
 					tc.input, gotDir, gotOk, tc.wantDir, tc.wantOk)
+			}
+		})
+	}
+}
+
+func TestPackageFile(t *testing.T) {
+	args := language.GenerateArgs{Rel: "pkg", Config: &config.Config{}}
+	for _, tc := range []struct {
+		in                  string
+		name                string
+		inPackage, mainRepo bool
+	}{
+		{in: "logo.svg", name: "logo.svg", inPackage: true, mainRepo: true},
+		{in: "sub/logo.svg", name: "sub/logo.svg", inPackage: true, mainRepo: true},
+		{in: "@icons/logo.svg", name: "@icons/logo.svg", inPackage: true, mainRepo: true},
+		{in: ":logo.svg", name: "logo.svg", inPackage: true, mainRepo: true},
+		{in: ":é.svg", name: "é.svg", inPackage: true, mainRepo: true},
+		{in: "//pkg:logo.svg", name: "logo.svg", inPackage: true, mainRepo: true},
+		{in: "//pkg", name: "pkg", inPackage: true, mainRepo: true},
+		{in: "@//pkg:logo.svg", name: "logo.svg", inPackage: true, mainRepo: true},
+		{in: "@@//pkg:logo.svg", name: "logo.svg", inPackage: true, mainRepo: true},
+		{in: "@main//pkg:logo.svg", name: "logo.svg", inPackage: true, mainRepo: false},
+		{in: "@@main//pkg:logo.svg", name: "logo.svg", inPackage: true, mainRepo: false},
+		{in: "//other:logo.svg", name: "logo.svg", inPackage: false, mainRepo: true},
+		{in: "//pkg/sub:logo.svg", name: "logo.svg", inPackage: false, mainRepo: true},
+		{in: "@other//:logo.svg", name: "logo.svg", inPackage: false, mainRepo: false},
+	} {
+		t.Run(tc.in, func(t *testing.T) {
+			name, inPackage, mainRepo := packageFile(args, tc.in)
+			if name != tc.name || inPackage != tc.inPackage || mainRepo != tc.mainRepo {
+				t.Errorf("packageFile(%q) = (%q, %v, %v), want (%q, %v, %v)",
+					tc.in, name, inPackage, mainRepo, tc.name, tc.inPackage, tc.mainRepo)
+			}
+		})
+	}
+}
+
+func TestPinnedSrcFiles(t *testing.T) {
+	args := language.GenerateArgs{Rel: "", Config: &config.Config{}}
+	for _, tc := range []struct {
+		name string
+		srcs string
+		want []string
+	}{
+		{name: "list", srcs: `["a.d.ts", ":b.svg", "//:c.svg"]`, want: []string{"a.d.ts", "b.svg", "c.svg"}},
+		{name: "concatenation and parentheses", srcs: `(["a.d.ts"] + (["b.svg"])) + select({"//conditions:default": ["c.svg"]})`, want: []string{"a.d.ts", "b.svg"}},
+		{name: "glob holds nothing", srcs: `glob(["*.svg"])`, want: nil},
+		{name: "variable holds nothing", srcs: `SRCS`, want: nil},
+		{name: "repetition holds nothing", srcs: `["a.svg"] * 1`, want: nil},
+		{name: "non-string entry holds nothing", srcs: `["a" + ".svg"]`, want: nil},
+		{name: "named repository holds nothing", srcs: `["@main//:a.svg"]`, want: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := rule.LoadData("BUILD.bazel", "", []byte("js_library(name = \"r\", srcs = "+tc.srcs+")"))
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			got := slices.Sorted(maps.Keys(pinnedSrcFiles(args, f.Rules[0])))
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("pinnedSrcFiles(%s) = %v, want %v", tc.srcs, got, tc.want)
 			}
 		})
 	}
