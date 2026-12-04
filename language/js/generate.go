@@ -1252,6 +1252,12 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 	}
 	sourceRule := rule.NewRule(ruleKind, targetName)
 
+	if ruleKind == JsLibraryKind && existing != nil {
+		if err := dropJsLibraryAssets(args, existing, targetName, info, customAssets); err != nil {
+			return nil, err
+		}
+	}
+
 	// TODO: this seems like a hack...
 	// Gazelle should support new rules changing the type of existing rules?
 	if existing != nil && existing.Kind() != ruleKind {
@@ -1279,9 +1285,10 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 		}
 	} else {
 		// js_library has no `assets` attribute, so non-source files and js_asset_files matches
-		// are `srcs`. That needs gazelle to own the target's `srcs` with no `assets` to reconcile,
-		// so js_asset_files matches are an error for an existing rule that is kept, has pinned
-		// `srcs` or has an `assets` attribute.
+		// are `srcs`. That needs gazelle to own the target's `srcs` with no `assets` left (only a
+		// rule of the kind js_library is mapped to keeps them, see dropJsLibraryAssets), so
+		// js_asset_files matches are an error for an existing rule that is kept, has pinned `srcs`
+		// or has `assets`.
 		if len(customAssets) > 0 && existing != nil &&
 			(existing.ShouldKeep() || srcsArePinned(existing) || existing.Attr("assets") != nil) {
 			assets := setToSlice(customAssets)
@@ -1892,6 +1899,152 @@ func addLinkAllPackagesRule(cfg *JsGazelleConfig, args language.GenerateArgs, pn
 	}
 
 	BazelLog.Infof("add rule '%s' '%s:%s'", npmLinkAll.Kind(), args.Rel, npmLinkAll.Name())
+}
+
+// dropJsLibraryAssets removes the `assets` attribute from existing, a rule the target generates as
+// a js_library, which has no `assets` attribute and doesn't merge one. It applies to a ts_project,
+// or the kind it is mapped to, becoming a js_library, and to a rule of the kind js_library itself
+// with `assets`.
+// A rule of the kind js_library is mapped to may accept `assets`, so it is left alone, even when
+// ts_project maps to the same kind. The removal is gazelle's own merge of `assets` alone: every
+// entry not marked `# keep` goes, and the target's current files reach `srcs` through generation.
+//
+// It returns an error rather than leave a rule Bazel rejects, or drop files silently, when the
+// merge can't remove `assets` (the rule, attribute or an entry is kept, or the value is not a
+// plain list), or when pinned `srcs` don't hold a removed entry that is still one of the target's
+// files. js_asset_files matches are left to that directive's own check, so the user sees one
+// error for them. existing may already be modified by the merge when an error is returned; a
+// generation error stops before any BUILD file is written.
+func dropJsLibraryAssets(args language.GenerateArgs, existing *rule.Rule, targetName string, info *TsProjectInfo, customAssets map[string]struct{}) error {
+	if existing.Attr("assets") == nil {
+		return nil
+	}
+	if mapped := args.Config.KindMap[JsLibraryKind].KindName; mapped != "" && existing.Kind() == mapped {
+		return nil
+	}
+	if !isKind(args.Config, existing, TsProjectKind) && existing.Kind() != JsLibraryKind {
+		return nil
+	}
+
+	var dropped []string
+	if list, isList := existing.Attr("assets").(*bzl.ListExpr); isList {
+		for _, e := range list.List {
+			if str, ok := e.(*bzl.StringExpr); ok && !rule.ShouldKeep(e) {
+				if name, inPackage, _ := packageFile(args, str.Value); inPackage {
+					dropped = append(dropped, name)
+				}
+			}
+		}
+		rule.MergeRules(rule.NewRule(JsLibraryKind, targetName), existing, map[string]bool{"assets": true}, args.File.Path)
+	}
+	if existing.Attr("assets") != nil {
+		return fmt.Errorf(
+			"target %q in %q has no transpiled sources and resolves to a %s, which has no \"assets\" "+
+				"attribute, and gazelle can't remove its \"assets\" because they are kept or not a plain list; "+
+				"move them into \"srcs\" marked # keep, or remove them",
+			targetName, "//"+args.Rel, JsLibraryKind,
+		)
+	}
+
+	if !srcsArePinned(existing) {
+		return nil
+	}
+	var current []string
+	for _, f := range dropped {
+		if _, isCustomAsset := customAssets[f]; !isCustomAsset && info.sources.Contains(f) {
+			current = append(current, f)
+		}
+	}
+	if len(current) == 0 {
+		return nil
+	}
+	pinned := pinnedSrcFiles(args, existing)
+	var unplaced []string
+	for _, f := range current {
+		if !pinned[f] {
+			unplaced = append(unplaced, f)
+		}
+	}
+	if len(unplaced) > 0 {
+		slices.Sort(unplaced)
+		unplaced = slices.Compact(unplaced)
+		return fmt.Errorf(
+			"target %q in %q has no transpiled sources and resolves to a %s, which has no \"assets\" "+
+				"attribute, and its pinned \"srcs\" don't list its assets %s; add them to \"srcs\", or remove the imports that need them",
+			targetName, "//"+args.Rel, JsLibraryKind, strings.Join(unplaced, ", "),
+		)
+	}
+	return nil
+}
+
+// pinnedSrcFiles returns the files r's pinned `srcs` certainly hold: entries of plain lists,
+// through `+` and parentheses, that name a file in this package in the main repository (see
+// packageFile). A glob, a select() or a variable adds nothing, since gazelle can't evaluate them
+// exactly as Bazel does, so a file listed only there counts as not held and the caller reports it
+// rather than risk dropping it.
+func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) map[string]bool {
+	files := make(map[string]bool)
+	var add func(e bzl.Expr)
+	add = func(e bzl.Expr) {
+		switch e := e.(type) {
+		case *bzl.ListExpr:
+			for _, item := range e.List {
+				if str, ok := item.(*bzl.StringExpr); ok {
+					if name, inPackage, mainRepo := packageFile(args, str.Value); inPackage && mainRepo {
+						files[name] = true
+					}
+				}
+			}
+		case *bzl.BinaryExpr:
+			if e.Op == "+" {
+				add(e.X)
+				add(e.Y)
+			}
+		case *bzl.ParenExpr:
+			add(e.X)
+		}
+	}
+	add(r.Attr("srcs"))
+	return files
+}
+
+// packageFile reads s, an entry of a `srcs` or `assets` list, with Bazel's label syntax, by
+// structure rather than with gazelle's label parser, which rejects names Bazel accepts such as
+// non-ASCII ones. name is the package-relative file s names, and inPackage reports whether s
+// names a file in the package being generated, whatever its repository:
+//   - a plain path such as `logo.svg`, or `@icons/logo.svg` (a file in an `@`-named directory,
+//     which has no `//`), names that file;
+//   - `:logo.svg` names a file in this package;
+//   - `//pkg:logo.svg`, or `//pkg` for `//pkg:pkg`, names a file when pkg is this package.
+//
+// mainRepo reports whether s is certainly in the main repository: it has no repository, or the
+// empty apparent or canonical one (`@//`, `@@//`). The main repository can also go by names
+// gazelle can't be sure of (the module name, a module's `repo_name`, a WORKSPACE name), so
+// callers that must not drop a file treat a label in this package as this package's file
+// whatever its repository, and callers that must not claim a file require mainRepo too.
+func packageFile(args language.GenerateArgs, s string) (name string, inPackage, mainRepo bool) {
+	repo, rest := "", s
+	if strings.HasPrefix(s, "@") {
+		i := strings.Index(s, "//")
+		if i < 0 {
+			return s, true, true
+		}
+		repo, rest = strings.TrimPrefix(s[1:i], "@"), s[i:]
+	}
+	mainRepo = repo == ""
+
+	switch {
+	case strings.HasPrefix(rest, ":"):
+		return rest[1:], true, mainRepo
+	case strings.HasPrefix(rest, "//"):
+		pkg, target, hasTarget := strings.Cut(rest[2:], ":")
+		if !hasTarget {
+			target = path.Base(pkg)
+		}
+		return target, pkg == args.Rel, mainRepo
+	default:
+		return s, true, true
+	}
 }
 
 // srcsArePinned reports whether the srcs attribute is user-pinned and gazelle will not overwrite it.
