@@ -106,7 +106,18 @@ func (i *TsProjectInfo) HasTsx() bool {
 	return false
 }
 
-// importStatementComparator compares modules by name.
+// importStatementComparator compares modules by name. A nearest import's name is relative to
+// each package its walk tries rather than a workspace path, so it sorts apart from a plain import
+// of the same name.
 func importStatementComparator(a, b ImportStatement) int {
-	return strings.Compare(a.Imp, b.Imp)
+	if c := strings.Compare(a.Imp, b.Imp); c != 0 {
+		return c
+	}
+	if a.Nearest == b.Nearest {
+		return 0
+	}
+	if a.Nearest {
+		return 1
+	}
+	return -1
 }

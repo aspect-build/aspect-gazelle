@@ -1128,28 +1128,6 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 	// Project data combined from all files.
 	info := newTsProjectInfo(group.name)
 
-	// Imports declared on this target group that no source file imports explicitly
-	// (see [Directive_Import]). Resolved by the same machinery as parsed imports,
-	// so they honour js_ignore_imports, gazelle/js_resolve overrides and @types lookups.
-	for _, declared := range group.imports {
-		if cfg.IsImportIgnored(declared.spec) {
-			continue
-		}
-		info.AddImport(ImportStatement{
-			ImportSpec: resolve.ImportSpec{
-				Lang: LanguageName,
-				Imp:  declared.id,
-			},
-			ImportPath: declared.id,
-			// Not a file: name the directive so an unresolved import points at what declared it
-			SourcePath: "# gazelle:" + Directive_Import,
-			// Always optional. A directive cascades to every sub-package, so "no provider here"
-			// is the common case rather than an error.
-			Optional: true,
-			Nearest:  declared.nearest,
-		})
-	}
-
 	for _, f := range sourceFiles {
 		info.sources.Add(f)
 	}
@@ -1227,6 +1205,32 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 					dataFiles = slices.Delete(dataFiles, dataIdx, dataIdx+1)
 				}
 			}
+		}
+	}
+
+	// Imports declared on this target group (see [Directive_Import]), resolved by the same
+	// machinery as parsed imports, so they honour js_ignore_imports, gazelle/js_resolve overrides
+	// and @types lookups. They are added once parsed imports have claimed local data files, since
+	// a declared import only adds a dep, and are skipped when a source file already imports them.
+	for _, declared := range group.imports {
+		if cfg.IsImportIgnored(declared.spec) {
+			continue
+		}
+		imp := ImportStatement{
+			ImportSpec: resolve.ImportSpec{
+				Lang: LanguageName,
+				Imp:  declared.id,
+			},
+			ImportPath: declared.id,
+			// Not a file: name the directive so an unresolved import points at what declared it
+			SourcePath: "# gazelle:" + Directive_Import,
+			// Always optional. A directive cascades to every sub-package, so "no provider here"
+			// is the common case rather than an error.
+			Optional: true,
+			Nearest:  declared.nearest,
+		}
+		if !info.imports.Contains(imp) {
+			info.AddImport(imp)
 		}
 	}
 
