@@ -598,13 +598,38 @@ func (ts *typeScriptLang) resolveImport(
 	impStm ImportStatement,
 	groupName string,
 ) (ResolutionType, []*label.Label, error) {
-	imp := impStm.ImportSpec
-
 	// A declared nearest import (js_import ... nearest) resolves against the importing
 	// package's directory and each ancestor directory instead of the bare spec.
 	if impStm.Nearest {
 		return ts.resolveNearestImport(c, ix, from, impStm)
 	}
+
+	if resolution, match, err := ts.resolveImportSpecifier(c, ix, from, impStm, impStm.ImportPath, groupName); resolution != Resolution_NotFound {
+		return resolution, match, err
+	}
+
+	// A relative import written with the source extension (./x.ts) resolves
+	// as the emitted file (./x.js), as rewriteRelativeImportExtensions does.
+	if emitted, specifier, ok := toEmittedExtensionImport(impStm); ok {
+		return ts.resolveImportSpecifier(c, ix, from, emitted, specifier, groupName)
+	}
+
+	return Resolution_NotFound, nil, nil
+}
+
+// resolveImportSpecifier resolves impStm against the rule index, the tsconfig mappings of
+// specifier (paths, baseUrl, rootDirs), raw files and native node modules, in that order.
+// specifier is the import spelling the tsconfig mappings see; impStm.ImportPath stays the
+// spelling written in the source, for messages.
+func (ts *typeScriptLang) resolveImportSpecifier(
+	c *config.Config,
+	ix *resolve.RuleIndex,
+	from label.Label,
+	impStm ImportStatement,
+	specifier string,
+	groupName string,
+) (ResolutionType, []*label.Label, error) {
+	imp := impStm.ImportSpec
 
 	// Gazelle rule index
 	if resolution, match, err := ts.resolveExplicitImportFromIndex(c, ix, from, impStm); resolution != Resolution_NotFound {
@@ -613,7 +638,7 @@ func (ts *typeScriptLang) resolveImport(
 
 	// References via tsconfig mappings (paths, baseUrl, rootDirs etc.) which tsc
 	// applies during module resolution, before raw file references are considered.
-	if tsconfigPaths := ts.tsconfig.ExpandPaths(impStm.SourcePath, impStm.ImportPath, groupName); len(tsconfigPaths) > 0 {
+	if tsconfigPaths := ts.tsconfig.ExpandPaths(impStm.SourcePath, specifier, groupName); len(tsconfigPaths) > 0 {
 		for _, p := range tsconfigPaths {
 			pImp := ImportStatement{
 				ImportSpec: resolve.ImportSpec{
@@ -638,12 +663,6 @@ func (ts *typeScriptLang) resolveImport(
 	// Native node imports
 	if node.IsNodeImport(imp.Imp) {
 		return Resolution_NativeNode, nil, nil
-	}
-
-	// A relative import written with the source extension (./x.ts) resolves
-	// as the emitted file (./x.js), as rewriteRelativeImportExtensions does.
-	if emitted, ok := toEmittedExtensionImport(impStm); ok {
-		return ts.resolveImport(c, ix, from, emitted, groupName)
 	}
 
 	return Resolution_NotFound, nil, nil
@@ -706,21 +725,24 @@ func findOverride(c *config.Config, cfg *JsGazelleConfig, spec resolve.ImportSpe
 
 // toEmittedExtensionImport maps a relative import of a transpiled source file
 // by its real extension, such as './x.ts', to the same import of the file it
-// emits, such as './x.js'. Imports of other extensions and bare specifiers
-// are not mapped.
-func toEmittedExtensionImport(impStm ImportStatement) (ImportStatement, bool) {
+// emits, such as './x.js'. It returns the mapped statement, whose ImportPath
+// keeps the spelling written in the source, and the mapped specifier for
+// tsconfig lookups. Imports of other extensions and bare specifiers are not
+// mapped.
+func toEmittedExtensionImport(impStm ImportStatement) (ImportStatement, string, bool) {
 	if !strings.HasPrefix(impStm.ImportPath, "./") && !strings.HasPrefix(impStm.ImportPath, "../") {
-		return impStm, false
+		return impStm, "", false
 	}
 
 	ext := path.Ext(impStm.Imp)
 	if !isTranspiledSourceFileExt(ext) || isDeclarationFileType(impStm.Imp) {
-		return impStm, false
+		return impStm, "", false
 	}
 
+	emittedExt := toJsExt(ext)
 	emitted := impStm
-	emitted.Imp = impStm.Imp[:len(impStm.Imp)-len(ext)] + toJsExt(ext)
-	return emitted, true
+	emitted.Imp = strings.TrimSuffix(impStm.Imp, ext) + emittedExt
+	return emitted, strings.TrimSuffix(impStm.ImportPath, ext) + emittedExt, true
 }
 
 func (ts *typeScriptLang) resolveExplicitImportFromIndex(
