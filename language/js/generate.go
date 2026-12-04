@@ -1957,10 +1957,10 @@ func dropJsLibraryAssets(args language.GenerateArgs, existing *rule.Rule, target
 	if len(current) == 0 {
 		return nil
 	}
-	pinned, known := pinnedSrcFiles(args, existing)
+	pinned := pinnedSrcFiles(args, existing)
 	var unplaced []string
 	for _, f := range current {
-		if !known || !pinned[f] {
+		if !pinned[f] {
 			unplaced = append(unplaced, f)
 		}
 	}
@@ -1974,41 +1974,53 @@ func dropJsLibraryAssets(args language.GenerateArgs, existing *rule.Rule, target
 	return nil
 }
 
-// pinnedSrcFiles returns the files r's pinned `srcs` hold: its file paths and globs expanded
-// against the package's files, plus same-package labels. known is false when the value can't be
-// expanded, such as a select().
-func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) (files map[string]bool, known bool) {
-	srcs := r.Attr("srcs")
-	expanded, err := ruleUtils.ExpandSrcs(args.RegularFiles, srcs)
-	if err != nil {
-		return nil, false
-	}
-	files = make(map[string]bool, len(expanded))
-	for _, f := range expanded {
-		files[f] = true
-	}
-	bzl.Walk(srcs, func(e bzl.Expr, _ []bzl.Expr) {
-		if str, ok := e.(*bzl.StringExpr); ok && isLabelString(str.Value) {
-			if name, ok := samePackageFile(args, str.Value); ok {
-				files[name] = true
+// pinnedSrcFiles returns the files r's pinned `srcs` hold: plain list entries that name a file in
+// this package (see samePackageFile) and globs expanded against the package's files, through any
+// concatenation. Other values, such as a select(), add nothing, so a file listed only there counts
+// as not held.
+func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) map[string]bool {
+	files := make(map[string]bool)
+	var add func(e bzl.Expr)
+	add = func(e bzl.Expr) {
+		switch e := e.(type) {
+		case *bzl.ListExpr:
+			for _, item := range e.List {
+				if str, ok := item.(*bzl.StringExpr); ok {
+					if name, ok := samePackageFile(args, str.Value); ok {
+						files[name] = true
+					}
+				}
+			}
+		case *bzl.BinaryExpr:
+			if e.Op == "+" {
+				add(e.X)
+				add(e.Y)
+			}
+		case *bzl.CallExpr:
+			if expanded, err := ruleUtils.ExpandSrcs(args.RegularFiles, e); err == nil {
+				for _, f := range expanded {
+					files[f] = true
+				}
 			}
 		}
-	})
-	return files, true
+	}
+	add(r.Attr("srcs"))
+	return files
 }
 
 // samePackageFile returns the package-relative file path that s, an entry of a `srcs` or
-// `assets` list, names in the package being generated: a path such as `logo.svg` or
-// `./logo.svg`, or a label in the main repository and this package such as `:logo.svg`,
-// `//pkg:logo.svg` or `@//pkg:logo.svg`. ok is false for a label in another package or
-// repository, or one that doesn't parse.
+// `assets` list, names in the package being generated: a path such as `logo.svg`, or a label in
+// the main repository and this package such as `:logo.svg`, `//pkg:logo.svg` or
+// `@//pkg:logo.svg`. A string that looks like a label but doesn't parse as one, such as
+// `@types/logo.svg`, is taken as the path gazelle writes for a file in an `@`-named directory.
+// ok is false for a label in another package or repository.
 func samePackageFile(args language.GenerateArgs, s string) (name string, ok bool) {
 	if !isLabelString(s) {
-		return path.Clean(s), true
+		return s, true
 	}
 	l, err := label.Parse(s)
 	if err != nil {
-		return "", false
+		return s, true
 	}
 	sameRepo := l.Repo == "" || l.Repo == "@" || l.Repo == args.Config.RepoName
 	if !sameRepo || !(l.Relative || l.Pkg == args.Rel) {
