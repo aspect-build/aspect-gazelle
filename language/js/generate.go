@@ -1279,18 +1279,16 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 		}
 	} else {
 		// js_library has no `assets` attribute, so non-source files and js_asset_files matches
-		// are `srcs`. That needs gazelle to own the target's `srcs` with no `assets` to reconcile,
-		// so js_asset_files matches are an error for an existing rule that is kept, has pinned
-		// `srcs` or has an `assets` attribute.
-		if len(customAssets) > 0 && existing != nil &&
-			(existing.ShouldKeep() || srcsArePinned(existing) || existing.Attr("assets") != nil) {
+		// are `srcs`. That needs gazelle to own the target's `srcs`, so js_asset_files matches are
+		// an error for an existing rule that is kept or has pinned `srcs`.
+		if len(customAssets) > 0 && existing != nil && (existing.ShouldKeep() || srcsArePinned(existing)) {
 			assets := setToSlice(customAssets)
 			slices.Sort(assets)
 			return nil, fmt.Errorf(
-				"target %q has no transpiled sources and resolves to %s, and its existing rule is kept, "+
-					"has pinned \"srcs\" or has \"assets\", so the %q matches %s can't be added to its \"srcs\"; "+
+				"target %q has no transpiled sources and resolves to %s, and its existing rule is kept "+
+					"or has pinned \"srcs\", so the %q matches %s can't be added to its \"srcs\"; "+
 					"narrow the %q glob so it doesn't match here, or let gazelle own the rule by removing its "+
-					"\"# keep\", pinned \"srcs\" or \"assets\"",
+					"\"# keep\" or pinned \"srcs\"",
 				targetName, JsLibraryKind, Directive_AssetFiles, strings.Join(assets, ", "), Directive_AssetFiles,
 			)
 		}

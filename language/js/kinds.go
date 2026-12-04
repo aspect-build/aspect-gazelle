@@ -75,6 +75,10 @@ var tsKinds = map[string]rule.KindInfo{
 		SubstituteAttrs: map[string]bool{},
 		MergeableAttrs: map[string]bool{
 			"srcs": true,
+			// js_library has no `assets`, so a generated one never sets it. Merging lets
+			// gazelle remove what a ts_project generated before the target became a
+			// js_library, while keeping entries marked `# keep`.
+			"assets": true,
 		},
 		ResolveAttrs: map[string]bool{
 			"deps": true,
