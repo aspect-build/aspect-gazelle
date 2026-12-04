@@ -131,6 +131,14 @@ func (ts *typeScriptLang) tsPackageInfoToRelsToIndex(cfg *JsGazelleConfig, args 
 	for it := info.imports.Iterator(); it.Next(); {
 		impt := it.Value()
 
+		// A nearest import is a path relative to each package its walk tries.
+		if impt.Nearest {
+			for rel := range ancestorRels(cfg.rel) {
+				i = append(i, joinPkg(rel, impt.Imp))
+			}
+			continue
+		}
+
 		// Might be a direct import of a file or dir
 		i = append(i, impt.Imp)
 
@@ -1208,10 +1216,11 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 		}
 	}
 
-	// Imports declared on this target group (see [Directive_Import]), resolved by the same
-	// machinery as parsed imports, so they honour js_ignore_imports, gazelle/js_resolve overrides
-	// and @types lookups. They are added once parsed imports have claimed local data files, since
-	// a declared import only adds a dep, and are skipped when a source file already imports them.
+	// Imports declared on this target group (see [Directive_Import]), minus any js_ignore_imports
+	// matches against the specifier as written. They are resolved alongside parsed imports, with
+	// a nearest import walking up the package tree (see resolveNearestImport). They are added once
+	// parsed imports have claimed local data files, since a declared import only adds a dep, and
+	// are skipped when a source file already imports them.
 	for _, declared := range group.imports {
 		if cfg.IsImportIgnored(declared.spec) {
 			continue

@@ -345,15 +345,7 @@ func (ts *typeScriptLang) CrossResolve(c *config.Config, ix *resolve.RuleIndex, 
 		results = append(results, ts.findPackageImport(c, ix, fromRel, impPkg, impSubpath)...)
 	}
 
-	// proto_library() targets when js_proto=aspect. The proto plugin owns the
-	// proto_library kind and indexes each src under Lang: "proto"; we translate
-	// the *_pb js import back to the proto src and query that index.
-	if cfg, ok := c.Exts[LanguageName].(*JsGazelleConfig); ok && cfg.ProtoAspectEnabled() {
-		if protoSrc, ok := jsProtoImpToProtoSrc(imp.Imp); ok {
-			protoSpec := resolve.ImportSpec{Lang: "proto", Imp: protoSrc}
-			results = append(results, ix.FindRulesByImport(protoSpec, "proto")...)
-		}
-	}
+	results = append(results, findProtoImport(c, ix, imp.Imp)...)
 
 	// Imports of js from other languages. Simulate importing from js.
 	if lang != LanguageName {
@@ -363,6 +355,18 @@ func (ts *typeScriptLang) CrossResolve(c *config.Config, ix *resolve.RuleIndex, 
 	}
 
 	return results
+}
+
+// findProtoImport returns the proto_library() targets for a proto-generated js import when
+// js_proto=aspect. The proto plugin owns the proto_library kind and indexes each src under
+// Lang: "proto"; the *_pb js import is translated back to the proto src and that index queried.
+func findProtoImport(c *config.Config, ix *resolve.RuleIndex, imp string) []resolve.FindResult {
+	if cfg, ok := c.Exts[LanguageName].(*JsGazelleConfig); ok && cfg.ProtoAspectEnabled() {
+		if protoSrc, ok := jsProtoImpToProtoSrc(imp); ok {
+			return ix.FindRulesByImport(resolve.ImportSpec{Lang: "proto", Imp: protoSrc}, "proto")
+		}
+	}
+	return nil
 }
 
 // jsProtoImpToProtoSrc translates a JS/TS proto-generated import spec
@@ -645,8 +649,9 @@ func (ts *typeScriptLang) resolveImport(
 // override of that package's spec, an indexed rule, or the raw file. When the nearest provider
 // is the importing target itself the import is satisfied, and further ancestors are not tried.
 //
-// Each candidate is a file path, so it is looked up in the rule index only. Cross-resolution
-// would read its first segment as an npm package name.
+// Each candidate is a file path, so it is looked up in the rule index, and for a proto-generated
+// file in the proto_library() index, but not cross-resolved, which would read its first segment
+// as an npm package name.
 func (ts *typeScriptLang) resolveNearestImport(
 	c *config.Config,
 	ix *resolve.RuleIndex,
@@ -668,6 +673,9 @@ func (ts *typeScriptLang) resolveNearestImport(
 		}
 
 		matches := ix.FindRulesByImport(candidate.ImportSpec, LanguageName)
+		if len(matches) == 0 {
+			matches = findProtoImport(c, ix, candidate.Imp)
+		}
 		if resolution, match, err := resolveIndexMatches(matches, from, candidate); resolution != Resolution_NotFound {
 			return resolution, match, err
 		}
