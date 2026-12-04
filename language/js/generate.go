@@ -1253,7 +1253,7 @@ func (ts *typeScriptLang) addProjectRule(cfg *JsGazelleConfig, tsconfigRel strin
 	sourceRule := rule.NewRule(ruleKind, targetName)
 
 	if ruleKind == JsLibraryKind && existing != nil {
-		if err := dropJsLibraryAssets(args, existing, targetName, info); err != nil {
+		if err := dropJsLibraryAssets(args, existing, targetName, info, customAssets); err != nil {
 			return nil, err
 		}
 	}
@@ -1901,17 +1901,19 @@ func addLinkAllPackagesRule(cfg *JsGazelleConfig, args language.GenerateArgs, pn
 	BazelLog.Infof("add rule '%s' '%s:%s'", npmLinkAll.Kind(), args.Rel, npmLinkAll.Name())
 }
 
-// dropJsLibraryAssets removes the `assets` gazelle generated on existing, a rule the target
-// generates as a js_library, which has no `assets` attribute and doesn't merge one. It applies to
-// a ts_project of any mapped kind becoming a js_library, and to a plain js_library with `assets`;
-// a js_library mapped to another kind may accept `assets`, so it is left alone. The removal is
-// gazelle's own merge of `assets` alone, which honours `# keep`.
+// dropJsLibraryAssets removes the `assets` attribute from existing, a rule the target generates as
+// a js_library, which has no `assets` attribute and doesn't merge one. It applies to a ts_project
+// of any mapped kind becoming a js_library, and to an unmapped js_library with `assets`; a
+// js_library mapped to another kind may accept `assets`, so it is left alone. The removal is
+// gazelle's own merge of `assets` alone: every entry not marked `# keep` goes, and the target's
+// current files reach `srcs` through generation.
 //
 // It returns an error rather than leave a rule Bazel rejects, or drop files silently, when the
 // merge can't remove `assets` (the rule, attribute or an entry is kept, or the value is not a
 // plain list), or when pinned `srcs` don't hold a removed entry that is still one of the target's
-// files.
-func dropJsLibraryAssets(args language.GenerateArgs, existing *rule.Rule, targetName string, info *TsProjectInfo) error {
+// files. js_asset_files matches are left to that directive's own check, so the user sees one
+// error for them.
+func dropJsLibraryAssets(args language.GenerateArgs, existing *rule.Rule, targetName string, info *TsProjectInfo, customAssets map[string]struct{}) error {
 	if existing.Attr("assets") == nil ||
 		!(isKind(args.Config, existing, TsProjectKind) || existing.Kind() == JsLibraryKind) {
 		return nil
@@ -1938,10 +1940,19 @@ func dropJsLibraryAssets(args language.GenerateArgs, existing *rule.Rule, target
 	if !srcsArePinned(existing) {
 		return nil
 	}
+	var current []string
+	for _, f := range dropped {
+		if _, isCustomAsset := customAssets[f]; !isCustomAsset && info.sources.Contains(f) {
+			current = append(current, f)
+		}
+	}
+	if len(current) == 0 {
+		return nil
+	}
 	pinned, known := pinnedSrcFiles(args, existing)
 	var unplaced []string
-	for _, f := range dropped {
-		if info.sources.Contains(f) && (!known || !pinned[f]) {
+	for _, f := range current {
+		if !known || !pinned[f] {
 			unplaced = append(unplaced, f)
 		}
 	}
@@ -1969,12 +1980,14 @@ func pinnedSrcFiles(args language.GenerateArgs, r *rule.Rule) (files map[string]
 		files[f] = true
 	}
 	bzl.Walk(srcs, func(e bzl.Expr, _ []bzl.Expr) {
-		if str, ok := e.(*bzl.StringExpr); ok {
-			if name, ok := strings.CutPrefix(str.Value, ":"); ok {
-				files[name] = true
-			} else if name, ok := strings.CutPrefix(str.Value, "//"+args.Rel+":"); ok {
-				files[name] = true
-			}
+		str, ok := e.(*bzl.StringExpr)
+		if !ok || !(strings.HasPrefix(str.Value, ":") || strings.Contains(str.Value, "//")) {
+			return
+		}
+		l, err := label.Parse(str.Value)
+		sameRepo := l.Repo == "" || l.Repo == "@" || l.Repo == args.Config.RepoName
+		if err == nil && sameRepo && (l.Relative || l.Pkg == args.Rel) {
+			files[l.Name] = true
 		}
 	})
 	return files, true
