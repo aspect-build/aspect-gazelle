@@ -1,7 +1,8 @@
-# Release + publish aspect_go_treesitter_grammars to the BCR, independently of the other
-# modules (own treesitter-v* version line). Thin trigger over release-module.yaml; to
-# add another module, copy this file with a new tag prefix / root / name (and
-# add a release_prep.sh case + .bcr/<module>/ templates).
+# Release aspect_go_treesitter_grammars as a GitHub release only (not published
+# to the BCR), independently of the other modules (own treesitter-v* version
+# line). Thin trigger over release-module.yaml; to add another module, copy this
+# file with a new tag prefix / root / name (and add a release_prep.sh case, plus
+# .bcr/<module>/ templates if it publishes to the BCR).
 name: Release (treesitter)
 on:
   push:
@@ -18,5 +19,6 @@ jobs:
       tag_prefix: "treesitter-v"
       module_root: "treesitter"
       module_name: "aspect_go_treesitter_grammars"
+      publish_to_bcr: false
     secrets:
       BCR_PUBLISH_TOKEN: ${{ secrets.BCR_PUBLISH_TOKEN }}

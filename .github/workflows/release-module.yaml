@@ -1,10 +1,12 @@
-# Reusable per-module BCR release. Called by thin per-module trigger workflows
+# Reusable per-module release. Called by thin per-module trigger workflows
 # (release-prebuilt.yaml, release-js.yaml, release-orion.yaml,
-# release-treesitter.yaml) that supply the tag prefix, module root, module name, and
-# optionally the release assets to upload. Builds the module's archive via
-# release_prep.sh (which branches on the tag prefix) and drives the
-# publish-to-bcr reusable workflow, passing the module root through its native
-# `module_roots` input so only this module is published (not the others).
+# release-treesitter.yaml) that supply the tag prefix, module root, module name,
+# whether to publish to the BCR, and optionally the release assets to upload.
+# Builds the module's archive via release_prep.sh (which branches on the tag
+# prefix) and publishes it as a GitHub release. With publish_to_bcr, it also
+# drives the publish-to-bcr reusable workflow, passing the module root through
+# its native `module_roots` input so only this module is published (not the
+# others), and opens the BCR pull request.
 name: Release (module)
 on:
   workflow_call:
@@ -30,6 +32,14 @@ on:
         required: false
         default: ""
         type: string
+      publish_to_bcr:
+        description: |
+          Publish the release to the BCR and open the BCR pull request. When
+          false, the release is published to GitHub only. Must match
+          SRC_MODULE_ON_BCR in release_prep.sh, which writes the release notes.
+        required: false
+        default: true
+        type: boolean
     secrets:
       BCR_PUBLISH_TOKEN:
         required: true
@@ -75,7 +85,7 @@ jobs:
       draft: true
   publish:
     needs: [tag, release]
-    if: ${{ needs.tag.outputs.prerelease == 'false' }}
+    if: ${{ inputs.publish_to_bcr && needs.tag.outputs.prerelease == 'false' }}
     permissions:
       id-token: write
       attestations: write
@@ -90,7 +100,8 @@ jobs:
   finalize:
     needs: [release, publish]
     # Publish the draft release once all uploads are done. Run when release
-    # succeeded and publish either succeeded or was skipped (pre-releases).
+    # succeeded and publish either succeeded or was skipped (pre-releases and
+    # modules released without publish_to_bcr).
     if: |
       always() &&
       !cancelled() &&
@@ -109,7 +120,7 @@ jobs:
             --repo "${{ github.repository }}"
   open-bcr-pr:
     needs: [tag, publish, finalize]
-    if: ${{ needs.tag.outputs.prerelease == 'false' && needs.publish.result == 'success' && needs.finalize.result == 'success' }}
+    if: ${{ inputs.publish_to_bcr && needs.tag.outputs.prerelease == 'false' && needs.publish.result == 'success' && needs.finalize.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       TAG: ${{ github.ref_name }}

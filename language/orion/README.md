@@ -40,14 +40,80 @@ Compared with [writing Gazelle extensions in Go](https://github.com/bazelbuild/b
 
 > **The setup below is only required when building the Gazelle binary from source.** Users of [`aspect_gazelle_prebuilt`](../../prebuilt/) can skip it entirely.
 
-Tree-sitter AST queries use the grammars from [`aspect_go_treesitter_grammars`](../../treesitter/) with the
-`github.com/tree-sitter/go-tree-sitter` runtime. Gazelle cannot generate working Bazel build files for that runtime or for the
-`github.com/tree-sitter/tree-sitter-python` grammar, so `aspect_go_treesitter_grammars` provides patches that add them.
-Go module overrides are only honored in the root module, so they must be applied in your `MODULE.bazel`:
+Orion and the [`aspect_go_treesitter_grammars`](../../treesitter/) module it depends on are not published to the Bazel
+Central Registry. Each `orion-v*` and `treesitter-v*` [GitHub release](https://github.com/aspect-build/aspect-gazelle/releases)
+has a source archive of the module, and its release notes give the `archive_override` for it, with the archive's
+`integrity`. For a release whose notes don't, compute it with
+`echo "sha256-$(curl -fsSL <url> | openssl dgst -sha256 -binary | openssl base64 -A)"`.
+
+Get orion's code into your build in one of the two ways below, then add the tree-sitter setup that both need.
+
+### As a Go module
+
+When your `go.mod` requires `github.com/aspect-build/aspect-gazelle/language/orion`, `go_deps` fetches it. Orion's
+checked-in build files only work in its own Bazel module (they refer to `@rules_go`, `@gazelle` and
+`@aspect_go_treesitter_grammars`, which a `go_deps` repository cannot see), so have Gazelle generate new ones:
 
 ```starlark
-bazel_dep(name = "aspect_gazelle_orion", version = "...")
-bazel_dep(name = "aspect_go_treesitter_grammars", version = "...")  # match the version @aspect_gazelle_orion pins
+go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
+go_sdk.from_file(go_mod = "//:go.mod")
+
+go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
+go_deps.from_file(go_mod = "//:go.mod")
+go_deps.gazelle_override(
+    build_file_generation = "clean",
+    path = "github.com/aspect-build/aspect-gazelle/language/orion",
+)
+use_repo(go_deps, "com_github_aspect_build_aspect_gazelle_language_orion")
+```
+
+The orion language target is then `@com_github_aspect_build_aspect_gazelle_language_orion//:orion`.
+
+### As a Bazel module
+
+Add `aspect_gazelle_orion` from a release archive, or from a commit with `git_override`, and use orion's `go.mod` for
+the Go SDK version:
+
+```starlark
+bazel_dep(name = "aspect_gazelle_orion")
+archive_override(
+    module_name = "aspect_gazelle_orion",
+    integrity = "sha256-...",
+    strip_prefix = "aspect-gazelle-orion-vX.Y.Z",
+    urls = ["https://github.com/aspect-build/aspect-gazelle/releases/download/orion-vX.Y.Z/aspect-gazelle-orion-vX.Y.Z.tar.gz"],
+)
+# Or, instead of the archive_override:
+# git_override(
+#     module_name = "aspect_gazelle_orion",
+#     commit = "<commit>",
+#     remote = "https://github.com/aspect-build/aspect-gazelle.git",
+#     strip_prefix = "language/orion",
+# )
+
+go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
+go_sdk.from_file(go_mod = "@aspect_gazelle_orion//:go.mod")
+```
+
+The orion language target is then `@aspect_gazelle_orion`. If your `go.mod` also requires orion's Go module, `go_deps`
+builds this Bazel module in its place, so the `clean` override above isn't needed.
+
+### Tree-sitter grammars and Go module overrides
+
+Tree-sitter AST queries use the grammars from `aspect_go_treesitter_grammars` with the
+`github.com/tree-sitter/go-tree-sitter` runtime. Both ways of getting orion need the grammars module: `go_deps` builds
+orion's `github.com/aspect-build/aspect-gazelle/treesitter` Go dependency from it, and it provides patches that add the
+Bazel build files Gazelle cannot generate for the runtime and for the `github.com/tree-sitter/tree-sitter-python`
+grammar. Use the version that orion's `MODULE.bazel` depends on. Go module overrides are only honored in the root
+module, so they must be applied in your `MODULE.bazel` (reuse your `go_deps` from above if you have one):
+
+```starlark
+bazel_dep(name = "aspect_go_treesitter_grammars")
+archive_override(
+    module_name = "aspect_go_treesitter_grammars",
+    integrity = "sha256-...",
+    strip_prefix = "aspect-gazelle-treesitter-vX.Y.Z",
+    urls = ["https://github.com/aspect-build/aspect-gazelle/releases/download/treesitter-vX.Y.Z/aspect-gazelle-treesitter-vX.Y.Z.tar.gz"],
+)
 
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
 go_deps.gazelle_override(
@@ -71,21 +137,22 @@ go_deps.module_override(
 ```
 
 The same overrides are needed however the `github.com/aspect-build/aspect-gazelle/language/orion` Go module reaches
-your build, including through a `git_override` of `aspect_gazelle_orion` or a `go.mod` requirement that `go_deps` reads:
-its tree-sitter dependencies are always fetched by your root module's `go_deps`. The `bazel_dep` on
-`aspect_go_treesitter_grammars` is what lets your `MODULE.bazel` refer to the patch labels.
+your build: its tree-sitter dependencies are always fetched by your root module's `go_deps`.
 
 If you are upgrading from a version that used `github.com/smacker/go-tree-sitter`, remove the `go_deps.module_override`
 that applied `@aspect_go_treesitter_grammars//patches:go-tree-sitter-abi15.patch` to `github.com/smacker/go-tree-sitter`
 (that patch no longer exists) and add the four overrides above instead.
 
-Then embed orion in a `gazelle_binary` and point it at your plugins:
+### Embedding orion
+
+Embed orion in a `gazelle_binary` and point it at your plugins:
 
 ```starlark
 load("@gazelle//:def.bzl", "gazelle", "gazelle_binary")
 
 gazelle_binary(
     name = "gazelle_bin",
+    # Or "@com_github_aspect_build_aspect_gazelle_language_orion//:orion" when orion is a Go module.
     languages = ["@aspect_gazelle_orion"],
 )
 

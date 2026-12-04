@@ -45,10 +45,22 @@ because their cgo sources `#include` C files from directories that hold no Go co
 
 The patches are applied automatically when this module is the root (via the dev-only `go_deps`
 overrides in `MODULE.bazel`). Go module overrides are only honored in the root module, so every
-consumer must apply the ones it needs in its own `MODULE.bazel`:
+consumer must apply the ones it needs in its own `MODULE.bazel`.
+
+This module is not published to the Bazel Central Registry. Add it from the source archive of a
+`treesitter-v*` [GitHub release](https://github.com/aspect-build/aspect-gazelle/releases). Its
+release notes give the `archive_override` with the archive's `integrity`; for a release whose notes
+don't, compute it with
+`echo "sha256-$(curl -fsSL <url> | openssl dgst -sha256 -binary | openssl base64 -A)"`.
 
 ```starlark
-bazel_dep(name = "aspect_go_treesitter_grammars", version = "...")
+bazel_dep(name = "aspect_go_treesitter_grammars")
+archive_override(
+    module_name = "aspect_go_treesitter_grammars",
+    integrity = "sha256-...",
+    strip_prefix = "aspect-gazelle-treesitter-vX.Y.Z",
+    urls = ["https://github.com/aspect-build/aspect-gazelle/releases/download/treesitter-vX.Y.Z/aspect-gazelle-treesitter-vX.Y.Z.tar.gz"],
+)
 
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
 go_deps.gazelle_override(

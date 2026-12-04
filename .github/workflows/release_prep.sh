@@ -68,30 +68,63 @@ emit_changelog() {
 	fi
 }
 
+# Prints the bazel_dep + archive_override that consume <module> from the
+# release archive of <tag> on GitHub, verified with <integrity>.
+#
+#   archive_override_snippet <module> <tag> <integrity>
+archive_override_snippet() {
+	cat <<EOF
+bazel_dep(name = "$1")
+archive_override(
+    module_name = "$1",
+    integrity = "$3",
+    strip_prefix = "aspect-gazelle-$2",
+    urls = ["https://github.com/aspect-build/aspect-gazelle/releases/download/$2/aspect-gazelle-$2.tar.gz"],
+)
+EOF
+}
+
+# Prints the Subresource Integrity value (sha256-<base64>) of a file.
+sri_sha256() {
+	local digest
+	digest=$(openssl dgst -sha256 -binary "$1" | openssl base64 -A) || return
+	echo "sha256-${digest}"
+}
+
 # ---- Source-module releases (aspect_gazelle_js, _orion, _runner, ...) ----
 # These ship no prebuilt binaries; the archive is just the module's subtree
 # hoisted to the archive root. Add a module by adding a
-# "<tag-prefix>*) <module root>" case below (and its .bcr templates).
+# "<tag-prefix>*) <module root>" case below (and its .bcr templates if it is
+# published to the BCR).
 #
 # The archive's MODULE.bazel keeps its checked-in version (unset); publish-to-bcr
 # stamps the release version into the BCR entry as module_dot_bazel_version.patch.
+#
+# SRC_MODULE_ON_BCR says whether the module is published to the BCR, and must
+# match the publish_to_bcr input its release workflow passes. The release notes
+# show a versioned bazel_dep for a BCR module and an archive_override of the
+# release archive for any other.
 #
 # SRC_MODULE_DEPS lists the in-repo dirs the module depends on, so the changelog
 # also reports changes to those shared modules (e.g. common). Set it to the
 # module's actual deps. treesitter is excluded: it has its own release line.
 SRC_MODULE_ROOT=""
 SRC_MODULE_DEPS=""
+SRC_MODULE_ON_BCR=""
 case "$TAG" in
 js-v*)
 	SRC_MODULE_ROOT="language/js"
 	SRC_MODULE_DEPS="common"
+	SRC_MODULE_ON_BCR="true"
 	;;
 orion-v*)
 	SRC_MODULE_ROOT="language/orion"
 	SRC_MODULE_DEPS="common"
+	SRC_MODULE_ON_BCR="false"
 	;;
 treesitter-v*)
 	SRC_MODULE_ROOT="treesitter"
+	SRC_MODULE_ON_BCR="false"
 	;;
 	# kotlin-v*) SRC_MODULE_ROOT="language/kotlin"; SRC_MODULE_DEPS="common" ;;
 	# runner-v*) SRC_MODULE_ROOT="runner";          SRC_MODULE_DEPS="common" ;;
@@ -170,6 +203,9 @@ if [[ -n "$SRC_MODULE_ROOT" ]]; then
 > [!NOTE]
 > \`${MODULE_NAME}\` is only needed when **building the Gazelle binary from source**.
 > If you use [\`aspect_gazelle_prebuilt\`](https://github.com/aspect-build/aspect-gazelle/tree/main/prebuilt), its functionality is already included in the prebuilt binary and no other \`aspect_gazelle_*\` module is required.
+EOF
+	if [[ "$SRC_MODULE_ON_BCR" == "true" ]]; then
+		cat <<EOF
 
 Add to your \`MODULE.bazel\`:
 
@@ -177,6 +213,21 @@ Add to your \`MODULE.bazel\`:
 bazel_dep(name = "${MODULE_NAME}", version = "${MODULE_VERSION}")
 \`\`\`
 EOF
+	else
+		MODULE_INTEGRITY=$(sri_sha256 "$ARCHIVE")
+		MODULE_DEP=$(archive_override_snippet "$MODULE_NAME" "$TAG" "$MODULE_INTEGRITY")
+		cat <<EOF
+
+\`${MODULE_NAME}\` is not published to the Bazel Central Registry. Add it to your
+\`MODULE.bazel\` from this release's archive:
+
+\`\`\`starlark
+${MODULE_DEP}
+\`\`\`
+
+See [its README](https://github.com/aspect-build/aspect-gazelle/blob/${TAG}/${SRC_MODULE_ROOT}/README.md) for the rest of the setup.
+EOF
+	fi
 
 	if [[ -n "$LLVM_VERSION" ]]; then
 		cat <<EOF
@@ -231,10 +282,19 @@ go_deps.module_override(
 	fi
 
 	if [[ -n "$GO_DEPS_OVERRIDES" ]]; then
+		# aspect_go_treesitter_grammars is not on the BCR: pin the published
+		# release archive of the version this module depends on.
 		GRAMMARS_DEP=""
 		if [[ -n "$GRAMMARS_VERSION" ]]; then
-			GRAMMARS_DEP="bazel_dep(name = \"aspect_go_treesitter_grammars\", version = \"${GRAMMARS_VERSION}\")
+			GRAMMARS_TAG="treesitter-v${GRAMMARS_VERSION}"
+			GRAMMARS_ARCHIVE=$(mktemp)
+			curl --fail --silent --show-error --location --retry 3 --output "$GRAMMARS_ARCHIVE" \
+				"https://github.com/aspect-build/aspect-gazelle/releases/download/${GRAMMARS_TAG}/aspect-gazelle-${GRAMMARS_TAG}.tar.gz"
+			GRAMMARS_INTEGRITY=$(sri_sha256 "$GRAMMARS_ARCHIVE")
+			GRAMMARS_DEP="$(archive_override_snippet aspect_go_treesitter_grammars "$GRAMMARS_TAG" "$GRAMMARS_INTEGRITY")
+
 "
+			rm -f "$GRAMMARS_ARCHIVE"
 		fi
 		cat <<EOF
 
