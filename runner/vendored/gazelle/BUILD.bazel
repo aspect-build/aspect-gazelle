@@ -1,4 +1,4 @@
-load("@rules_go//go:def.bzl", "go_library")
+load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "gazelle",
@@ -28,4 +28,11 @@ go_library(
         "@gazelle//rule",
         "@gazelle//walk",
     ],
+)
+
+go_test(
+    name = "gazelle_test",
+    srcs = ["main_test.go"],
+    embed = [":gazelle"],
+    deps = ["@gazelle//language"],
 )

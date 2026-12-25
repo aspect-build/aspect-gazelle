@@ -20,6 +20,10 @@ limitations under the License.
 package gazelle
 
 import (
+	"log"
+	"slices"
+	"strings"
+
 	"github.com/bazelbuild/bazel-gazelle/config"
 	"github.com/bazelbuild/bazel-gazelle/language"
 )
@@ -64,6 +68,22 @@ func filterLanguages(c *config.Config, langs []language.Language) []language.Lan
 		}
 	}
 	return result
+}
+
+// NOTE: additional aspect-gazelle warning, otherwise gazelle skips the unknown languages silently.
+//
+// warnUnknownLangs reports the -lang names that match none of the languages. The names
+// can differ from those in ENABLE_LANGUAGES, such as "py" and "python".
+func warnUnknownLangs(langNames []string, langs []language.Language) {
+	known := make([]string, 0, len(langs))
+	for _, lang := range langs {
+		known = append(known, lang.Name())
+	}
+	for _, name := range langNames {
+		if !slices.Contains(known, name) {
+			log.Printf("WARNING: -lang=%s matches no enabled language and is ignored, enabled languages: %s", name, strings.Join(known, ", "))
+		}
+	}
 }
 
 func containsLang(langNames []string, lang language.Language) bool {
