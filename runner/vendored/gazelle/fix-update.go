@@ -306,6 +306,9 @@ func runFixUpdate(wd string, languages []language.Language, cmd command, args []
 		return err
 	}
 
+	// NOTE: additional aspect-gazelle warning
+	warnUnknownLangs(c.Langs, languages)
+
 	mrslv := newMetaResolver()
 	kinds := make(map[string]rule.KindInfo)
 	loads := genericLoads
